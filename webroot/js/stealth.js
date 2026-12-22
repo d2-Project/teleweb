@@ -159,10 +159,12 @@ function renderStealthSheet() {
     }
   ];
 
-  optsEl.innerHTML = policies.map((p) => {
+  const hasSelected = policies.some(p => st.override === p.id);
+  optsEl.innerHTML = policies.map((p, idx) => {
     const sel = st.override === p.id;
+    const tabIdx = (sel || (!hasSelected && idx === 0)) ? "0" : "-1";
     return `
-      <button type="button" class="mode-item state ${sel ? "selected" : ""}" role="radio" aria-checked="${sel}" onclick="setStealthPolicy('${p.id}')">
+      <button type="button" class="mode-item state ${sel ? "selected" : ""}" role="radio" aria-checked="${sel}" tabindex="${tabIdx}" onclick="setStealthPolicy('${p.id}')">
         <span class="mode-radio" aria-hidden="true"></span>
         <span class="li-text">
           <span class="li-primary">${esc(p.title)}</span>
@@ -179,7 +181,7 @@ function renderStealthSheet() {
     const tag = isCurrent ? "АКТИВЕН" : (isDetected ? "ДОСТУПЕН" : "");
     return `
       <div class="stealth-ref-row ${isCurrent ? "current" : ""}">
-        <div style="min-width:0;">
+        <div class="stealth-ref-main">
           <strong>Режим ${m.code}</strong> · <code>${esc(m.name)}</code>
           <div class="stealth-ref-desc">${esc(m.desc)}</div>
         </div>
@@ -238,6 +240,28 @@ async function applyStealthRulesNow() {
 
 // Bindhosts-style 5-tap easter egg on hero card opens Stealth / Mode menu on Android
 (() => {
+  const modeOptions = $("mode-options");
+  if (modeOptions) {
+    modeOptions.addEventListener("keydown", (e) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      const items = Array.from(modeOptions.querySelectorAll('[role="radio"]'));
+      if (!items.length) return;
+      const cur = items.indexOf(document.activeElement);
+      let next = -1;
+      if (step !== undefined) {
+        next = ((cur < 0 ? 0 : cur) + step + items.length) % items.length;
+      } else if (e.key === "Home") {
+        next = 0;
+      } else if (e.key === "End") {
+        next = items.length - 1;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      items.forEach((btn, i) => btn.setAttribute("tabindex", i === next ? "0" : "-1"));
+      items[next].focus();
+    });
+  }
   const hc = $("hero-card");
   if (!hc) return;
   let taps = 0, timer = 0;

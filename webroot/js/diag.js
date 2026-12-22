@@ -1,3 +1,10 @@
+function setProbeStatus(el, stateClass, text) {
+  const span = document.createElement("span");
+  span.className = `probe-status ${stateClass}`;
+  span.textContent = text;
+  el.replaceChildren(span);
+}
+
 async function testCFEndpoint(type) {
   const input = type === 'worker' ? $('inputCustomWorker') : $('inputCustomDomain');
   const resEl = type === 'worker' ? $('probeResultWorker') : $('probeResultDomain');
@@ -5,21 +12,22 @@ async function testCFEndpoint(type) {
   if (!input || !resEl) return;
   const target = input.value.trim();
   resEl.className = "field-support show";
-  resEl.innerHTML = '<span style="color:var(--md-sys-color-on-surface-variant);">Проверка соединения…</span>';
+  setProbeStatus(resEl, "muted", "Проверка соединения…");
   if (btn) btn.disabled = true;
   try {
     const d = await api('cftest', { target, probeMTProto: true });
     if (d && d.reachable && d.mtproto_ok === false) {
-      resEl.textContent = `WSS доступен за ${d.latency_ms} мс. Ошибка MTProto — ${d.error || "нет ответа"}`;
+      setProbeStatus(resEl, "bad", `✗ WSS доступен (${Number(d.latency_ms) || 0} мс), ошибка MTProto: ${d.error || "нет ответа"}`);
     } else if (d && (d.reachable || d.ok)) {
-      const popInfo = d.pop ? ` · PoP: ${escapeHTML(d.pop)}` : '';
-      resEl.innerHTML = `<span style="color:var(--status-ok, #6dd58c);font-weight:500;">✓ WSS (${d.latency_ms} мс${popInfo})${d.mtproto_ok ? " · MTProto DC2 " + Number(d.mtproto_ms) + " мс" : ""}</span>`;
+      const popInfo = d.pop ? ` · PoP: ${d.pop}` : '';
+      const mtprotoInfo = d.mtproto_ok ? ` · MTProto DC2 ${Number(d.mtproto_ms) || 0} мс` : '';
+      setProbeStatus(resEl, "ok", `✓ WSS (${Number(d.latency_ms) || 0} мс${popInfo})${mtprotoInfo}`);
     } else {
       const err = (d && d.error) ? d.error : 'соединение не удалось';
-      resEl.innerHTML = `<span style="color:var(--status-bad, #ffb4ab);font-weight:500;">✗ Недоступен (${escapeHTML(err)})</span>`;
+      setProbeStatus(resEl, "bad", `✗ Недоступен (${err})`);
     }
   } catch (e) {
-    resEl.innerHTML = `<span style="color:var(--status-bad, #ffb4ab);font-weight:500;">✗ Ошибка: ${escapeHTML(e.message || String(e))}</span>`;
+    setProbeStatus(resEl, "bad", `✗ Ошибка: ${e.message || String(e)}`);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -29,8 +37,10 @@ async function runDiagnostics() {
   const list = $('diagnosticsList');
   const btn = $('btnRunDiagnostics');
   const prog = $('diag-progress');
+  const card = list ? list.closest('.diag-card') : null;
   if (!list) return;
   if (btn) btn.disabled = true;
+  if (card) card.setAttribute('aria-busy', 'true');
   if (prog) prog.classList.add('active');
   list.innerHTML = `
     <div class="list-item diag-item">
@@ -161,6 +171,7 @@ async function runDiagnostics() {
       </div>
     `;
   } finally {
+    if (card) card.removeAttribute('aria-busy');
     if (prog) prog.classList.remove('active');
     if (btn) btn.disabled = false;
   }
