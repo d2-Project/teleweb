@@ -84,7 +84,6 @@ type guiLogLine struct {
 
 type guiState struct {
 	mu        sync.Mutex
-	themeOnce sync.Once
 	iconOnce  sync.Once
 	iconOp    paint.ImageOp
 	iconOK    bool
@@ -238,8 +237,15 @@ func guiLoop(w *app.Window) error {
 		switch e := e.(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case app.Win32ViewEvent:
+			if runtime.GOOS == "windows" {
+				setMainHwnd(e.HWND)
+				if e.HWND != 0 {
+					applyWindowsDarkTheme()
+				}
+			}
 		case app.ConfigEvent:
-			vis := e.Config.Mode != app.Minimized
+			vis := computeGuiWindowVisible(e.Config.Mode == app.Minimized)
 			prev := guiWindowVisible.Swap(vis)
 			if !prev && vis {
 				notifyGuiWake()
@@ -250,9 +256,6 @@ func guiLoop(w *app.Window) error {
 				hideMainWindow()
 			}
 		case app.FrameEvent:
-			st.themeOnce.Do(func() {
-				applyWindowsDarkTheme()
-			})
 			gtx := app.NewContext(&ops, e)
 			handleGuiEvents(w, st, gtx)
 			guiLayout(st, gtx, th)
@@ -393,6 +396,17 @@ func (st *guiState) refresh() bool {
 }
 
 func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
+	var wantHide, wantElevate bool
+	defer func() {
+		if wantHide {
+			hideMainWindow()
+		}
+		if wantElevate {
+			if err := restartElevated(); err != nil {
+				logf("gui: elevate: %v", err)
+			}
+		}
+	}()
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	// Apply initial settings and editor text on the UI thread only (see refresh above).
@@ -443,7 +457,7 @@ func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
 		}()
 	}
 	if st.trayMinimizeBtn.Clicked(gtx) {
-		hideMainWindow()
+		wantHide = true
 	}
 
 	// Hero Start / Stop Toggle
@@ -492,9 +506,7 @@ func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
 
 	// UAC Elevation
 	if st.heroElevateBtn.Clicked(gtx) {
-		if err := restartElevated(); err != nil {
-			logf("gui: elevate: %v", err)
-		}
+		wantElevate = true
 	}
 
 	// Pool size selectors

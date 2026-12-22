@@ -57,7 +57,8 @@ var (
 	procEnumWindows                 = user32.NewProc("EnumWindows")
 	procIsWindow                    = user32.NewProc("IsWindow")
 	procIsWindowVisible             = user32.NewProc("IsWindowVisible")
-	procGetWindowTextW              = user32.NewProc("GetWindowTextW")
+	procIsIconic                    = user32.NewProc("IsIconic")
+	procInternalGetWindowText       = user32.NewProc("InternalGetWindowText")
 	procRegisterWindowMessage       = user32.NewProc("RegisterWindowMessageW")
 	procChangeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
 
@@ -105,6 +106,7 @@ type notifyIconDataW struct {
 var (
 	mainHwnd        uintptr
 	mainHwndMu      sync.Mutex
+	trayShellMu     sync.Mutex // serializes Shell_NotifyIconW RPCs; lock order: trayShellMu -> trayMu
 	trayMu          sync.Mutex
 	trayNID         notifyIconDataW
 	trayHwnd        uintptr
@@ -122,6 +124,28 @@ func setMainHwnd(hwnd uintptr) {
 	mainHwndMu.Unlock()
 }
 
+// readWindowTitleNoMsg reads a window title directly from the kernel buffer
+// without sending WM_GETTEXT. Calling GetWindowTextW on a same-process window
+// deadlocks whenever Gio's window thread is blocked inside FlushEvents().
+func readWindowTitleNoMsg(hwnd uintptr) string {
+	if procInternalGetWindowText.Find() != nil {
+		return ""
+	}
+	var buf [128]uint16
+	if n, _, _ := procInternalGetWindowText.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
+		return windows.UTF16ToString(buf[:n])
+	}
+	return ""
+}
+
+func isWindowIconic(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	r, _, _ := procIsIconic.Call(hwnd)
+	return r != 0
+}
+
 var enumWindowsCallback = syscall.NewCallback(func(hwnd, lParam uintptr) uintptr {
 	var wndPid uint32
 	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&wndPid)))
@@ -130,12 +154,9 @@ var enumWindowsCallback = syscall.NewCallback(func(hwnd, lParam uintptr) uintptr
 	trayMu.Unlock()
 	if wndPid == windows.GetCurrentProcessId() && !isTray {
 		if vis, _, _ := procIsWindowVisible.Call(hwnd); vis != 0 {
-			var buf [128]uint16
-			if n, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
-				if windows.UTF16ToString(buf[:n]) == "TeleWEB" {
-					setMainHwnd(hwnd)
-					return 0 // stop enumeration
-				}
+			if readWindowTitleNoMsg(hwnd) == "TeleWEB" {
+				setMainHwnd(hwnd)
+				return 0 // stop enumeration
 			}
 		}
 	}
@@ -144,16 +165,18 @@ var enumWindowsCallback = syscall.NewCallback(func(hwnd, lParam uintptr) uintptr
 
 func findMainWindow() uintptr {
 	mainHwndMu.Lock()
-	if mainHwnd != 0 {
-		r, _, _ := procIsWindow.Call(mainHwnd)
-		if r != 0 {
-			h := mainHwnd
-			mainHwndMu.Unlock()
+	h := mainHwnd
+	mainHwndMu.Unlock()
+	if h != 0 {
+		if r, _, _ := procIsWindow.Call(h); r != 0 {
 			return h
 		}
-		mainHwnd = 0
+		mainHwndMu.Lock()
+		if mainHwnd == h {
+			mainHwnd = 0
+		}
+		mainHwndMu.Unlock()
 	}
-	mainHwndMu.Unlock()
 
 	procEnumWindows.Call(enumWindowsCallback, 0)
 
@@ -288,11 +311,36 @@ func applyWindowsDarkTheme() {
 
 var (
 	guiWindowVisible atomic.Bool
+	guiHiddenToTray  atomic.Bool
 	guiWakeCh        = make(chan struct{}, 1)
 )
 
 func init() {
 	guiWindowVisible.Store(true)
+}
+
+func computeGuiWindowVisible(minimized bool) bool {
+	if minimized || guiHiddenToTray.Load() {
+		return false
+	}
+	mainHwndMu.Lock()
+	h := mainHwnd
+	mainHwndMu.Unlock()
+	if h != 0 && isWindowIconic(h) {
+		return false
+	}
+	return true
+}
+
+func showWindowCmd(restore, iconic bool) uintptr {
+	const (
+		swShow    = 5
+		swRestore = 9
+	)
+	if restore && iconic {
+		return swRestore
+	}
+	return swShow
 }
 
 func notifyGuiWake() {
@@ -303,6 +351,7 @@ func notifyGuiWake() {
 }
 
 func showMainWindow(restore bool) {
+	guiHiddenToTray.Store(false)
 	guiWindowVisible.Store(true)
 	notifyGuiWake()
 	hwnd := findMainWindow()
@@ -310,14 +359,7 @@ func showMainWindow(restore bool) {
 		return
 	}
 	setMainWindowIcon(hwnd)
-	const (
-		SW_NORMAL  = 1
-		SW_RESTORE = 9
-	)
-	cmd := uintptr(SW_NORMAL)
-	if restore {
-		cmd = uintptr(SW_RESTORE)
-	}
+	cmd := showWindowCmd(restore, isWindowIconic(hwnd))
 	procShowWindowAsync.Call(hwnd, cmd)
 	procSetFgWindow.Call(hwnd)
 }
@@ -327,12 +369,13 @@ func bringExistingWindowToFront() {
 	if hwnd == 0 {
 		return
 	}
-	const SW_RESTORE = 9
-	procShowWindowAsync.Call(hwnd, uintptr(SW_RESTORE))
+	cmd := showWindowCmd(true, isWindowIconic(hwnd))
+	procShowWindowAsync.Call(hwnd, cmd)
 	procSetFgWindow.Call(hwnd)
 }
 
 func hideMainWindow() {
+	guiHiddenToTray.Store(true)
 	guiWindowVisible.Store(false)
 	hwnd := findMainWindow()
 	if hwnd == 0 {
@@ -438,7 +481,9 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 	trayMu.Unlock()
 
 	ready := make(chan struct{})
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		runtime.LockOSThread()
 		taskbarMsgName, _ := windows.UTF16PtrFromString("TaskbarCreated")
 		regMsgRet, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(taskbarMsgName)))
@@ -488,6 +533,7 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 					procAppendMenu.Call(hMenu, mfString, 105, uintptr(unsafe.Pointer(mQuit)))
 
 					cmd, _, _ := procTrackPopupMenuEx.Call(hMenu, tpmReturnCmd|tpmRightButton, uintptr(pt.x), uintptr(pt.y), hwnd, 0)
+					procPostMessage.Call(hwnd, 0, 0, 0) // WM_NULL: ensures tray menu dismisses cleanly
 					procDestroyMenu.Call(hMenu)
 
 					switch cmd {
@@ -518,11 +564,20 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 				return 0
 			default:
 				if shouldRestoreTrayIcon(msg, taskbarCreatedMsg, hwnd) {
+					trayShellMu.Lock()
 					trayMu.Lock()
-					if trayHwnd == hwnd {
-						procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&trayNID)))
+					var nid notifyIconDataW
+					valid := (trayHwnd == hwnd)
+					if valid {
+						nid = trayNID
 					}
 					trayMu.Unlock()
+					if valid {
+						if r, _, err := procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&nid))); r == 0 {
+							logf("tray: restore NIM_ADD failed: %v", err)
+						}
+					}
+					trayShellMu.Unlock()
 					return 0
 				}
 			}
@@ -552,10 +607,15 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 			hMod,
 			0,
 		)
-		if hwnd != 0 && taskbarCreatedMsg != 0 && procChangeWindowMessageFilterEx.Find() == nil {
-			_, _, _ = procChangeWindowMessageFilterEx.Call(hwnd, uintptr(taskbarCreatedMsg), msgfltAllow, 0)
+		if hwnd != 0 && procChangeWindowMessageFilterEx.Find() == nil {
+			if taskbarCreatedMsg != 0 {
+				_, _, _ = procChangeWindowMessageFilterEx.Call(hwnd, uintptr(taskbarCreatedMsg), msgfltAllow, 0)
+			}
+			// Allow tray callback messages when running elevated (UIPI).
+			_, _, _ = procChangeWindowMessageFilterEx.Call(hwnd, uintptr(wmUserTray), msgfltAllow, 0)
 		}
 
+		trayShellMu.Lock()
 		trayMu.Lock()
 		trayHwnd = hwnd
 		trayNID.cbSize = uint32(unsafe.Sizeof(trayNID))
@@ -565,8 +625,14 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 		trayNID.uCallbackMessage = wmUserTray
 		trayNID.hIcon = hIcon
 		copyUTF16(trayNID.szTip[:], title)
-		procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&trayNID)))
+		nid := trayNID
 		trayMu.Unlock()
+		if hwnd != 0 {
+			if r, _, err := procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&nid))); r == 0 {
+				logf("tray: NIM_ADD failed: %v", err)
+			}
+		}
+		trayShellMu.Unlock()
 
 		close(ready)
 
@@ -590,13 +656,23 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 
 	<-ready
 	return func() {
+		trayShellMu.Lock()
 		trayMu.Lock()
-		if trayHwnd != 0 {
-			procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&trayNID)))
-			procPostMessage.Call(trayHwnd, 0x0010, 0, 0)
-			trayHwnd = 0
-		}
+		hwnd := trayHwnd
+		nid := trayNID
+		trayHwnd = 0
 		trayMu.Unlock()
+		if hwnd != 0 {
+			procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
+		}
+		trayShellMu.Unlock()
+		if hwnd != 0 {
+			procPostMessage.Call(hwnd, 0x0010, 0, 0)
+			select {
+			case <-done:
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
 		destroyCachedIcons()
 	}
 }
@@ -607,15 +683,30 @@ func shouldRestoreTrayIcon(msg uintptr, taskbarCreatedMsg uint32, hwnd uintptr) 
 
 func updateSystemTray(active bool, tip string) {
 	trayMu.Lock()
-	defer trayMu.Unlock()
 	if trayActive == active && trayTipText == tip {
+		trayMu.Unlock()
+		return
+	}
+	trayMu.Unlock()
+
+	trayShellMu.Lock()
+	defer trayShellMu.Unlock()
+	trayMu.Lock()
+	if trayActive == active && trayTipText == tip {
+		trayMu.Unlock()
 		return
 	}
 	trayActive = active
 	trayTipText = tip
-	if trayHwnd != 0 {
+	hwnd := trayHwnd
+	var nid notifyIconDataW
+	if hwnd != 0 {
 		copyUTF16(trayNID.szTip[:], tip)
-		procShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&trayNID)))
+		nid = trayNID
+	}
+	trayMu.Unlock()
+	if hwnd != 0 {
+		procShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 	}
 }
 
