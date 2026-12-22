@@ -11,8 +11,10 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"image/color"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -20,6 +22,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 //go:embed app_icon.png
@@ -61,6 +64,8 @@ var (
 	procInternalGetWindowText       = user32.NewProc("InternalGetWindowText")
 	procRegisterWindowMessage       = user32.NewProc("RegisterWindowMessageW")
 	procChangeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
+	procSystemParametersInfo        = user32.NewProc("SystemParametersInfoW")
+	procGetSysColor                 = user32.NewProc("GetSysColor")
 
 	procShellNotifyIcon = shell32.NewProc("Shell_NotifyIconW")
 	procShellExecute    = shell32.NewProc("ShellExecuteW")
@@ -272,41 +277,166 @@ func setMainWindowIcon(hwnd uintptr) {
 	}()
 }
 
-// applyWindowsDarkTheme sets the DWM non-client attributes for dark mode,
-// Mica system backdrop, custom caption color matching WinUI 3 Base (#202020),
-// and rounded corners on Windows 11.
-func applyWindowsDarkTheme() {
+// guiThemeMode values persisted in <baseDir>/gui_theme.
+const (
+	guiThemeSystem = "system"
+	guiThemeDark   = "dark"
+	guiThemeLight  = "light"
+)
+
+func normalizeGUIThemeMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case guiThemeDark:
+		return guiThemeDark
+	case guiThemeLight:
+		return guiThemeLight
+	default:
+		return guiThemeSystem
+	}
+}
+
+func loadGUIThemeMode() string {
+	b, err := os.ReadFile(path("gui_theme"))
+	if err != nil {
+		return guiThemeSystem
+	}
+	return normalizeGUIThemeMode(string(b))
+}
+
+func saveGUIThemeMode(mode string) error {
+	norm := normalizeGUIThemeMode(mode)
+	return writeFileAtomic(path("gui_theme"), []byte(norm+"\n"), 0600)
+}
+
+type winSystemAppearance struct {
+	light           bool
+	highContrast    bool
+	accent          color.NRGBA
+	hasAccent       bool
+	hcWindowBg      color.NRGBA
+	hcWindowText    color.NRGBA
+	hcButtonFace    color.NRGBA
+	hcButtonText    color.NRGBA
+	hcHighlight     color.NRGBA
+	hcHighlightText color.NRGBA
+	hcHotlight      color.NRGBA
+	hcGrayText      color.NRGBA
+}
+
+func colorFromCOLORREF(v uint32) color.NRGBA {
+	return color.NRGBA{
+		R: byte(v & 0xFF),
+		G: byte((v >> 8) & 0xFF),
+		B: byte((v >> 16) & 0xFF),
+		A: 0xFF,
+	}
+}
+
+func colorToCOLORREF(c color.NRGBA) uint32 {
+	return uint32(c.R) | uint32(c.G)<<8 | uint32(c.B)<<16
+}
+
+func getSysColorNRGBA(index uintptr) color.NRGBA {
+	v, _, _ := procGetSysColor.Call(index)
+	return colorFromCOLORREF(uint32(v))
+}
+
+func readSystemAppearance() winSystemAppearance {
+	var out winSystemAppearance
+	// Check High Contrast first (SPI_GETHIGHCONTRAST = 0x0042, HCF_HIGHCONTRASTON = 1).
+	type highContrastW struct {
+		cbSize            uint32
+		dwFlags           uint32
+		lpszDefaultScheme *uint16
+	}
+	var hc highContrastW
+	hc.cbSize = uint32(unsafe.Sizeof(hc))
+	const (
+		spiGetHighContrast = 0x0042
+		hcfHighContrastOn  = 0x00000001
+	)
+	if r, _, _ := procSystemParametersInfo.Call(spiGetHighContrast, uintptr(hc.cbSize), uintptr(unsafe.Pointer(&hc)), 0); r != 0 && hc.dwFlags&hcfHighContrastOn != 0 {
+		out.highContrast = true
+		out.hcWindowBg = getSysColorNRGBA(5)       // COLOR_WINDOW
+		out.hcWindowText = getSysColorNRGBA(8)     // COLOR_WINDOWTEXT
+		out.hcButtonFace = getSysColorNRGBA(15)    // COLOR_BTNFACE
+		out.hcButtonText = getSysColorNRGBA(18)    // COLOR_BTNTEXT
+		out.hcHighlight = getSysColorNRGBA(13)     // COLOR_HIGHLIGHT
+		out.hcHighlightText = getSysColorNRGBA(14) // COLOR_HIGHLIGHTTEXT
+		out.hcHotlight = getSysColorNRGBA(26)      // COLOR_HOTLIGHT
+		out.hcGrayText = getSysColorNRGBA(17)      // COLOR_GRAYTEXT
+	}
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE); err == nil {
+		if v, _, err := k.GetIntegerValue("AppsUseLightTheme"); err == nil {
+			out.light = v != 0
+		}
+		_ = k.Close()
+	}
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `SOFTWARE\Microsoft\Windows\DWM`, registry.QUERY_VALUE); err == nil {
+		if v, _, err := k.GetIntegerValue("AccentColor"); err == nil {
+			// DWM AccentColor is stored as 0xAABBGGRR.
+			out.accent = colorFromCOLORREF(uint32(v))
+			out.hasAccent = true
+		}
+		_ = k.Close()
+	}
+	return out
+}
+
+func isAllowedExternalURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "ms-settings:")
+}
+
+func openExternalURL(rawURL string) error {
+	if !isAllowedExternalURL(rawURL) {
+		return fmt.Errorf("unsupported URL scheme: %s", rawURL)
+	}
+	verb, err := windows.UTF16PtrFromString("open")
+	if err != nil {
+		return err
+	}
+	target, err := windows.UTF16PtrFromString(strings.TrimSpace(rawURL))
+	if err != nil {
+		return err
+	}
+	const swShowNormal = 1
+	r, _, _ := procShellExecute.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(target)), 0, 0, uintptr(swShowNormal))
+	if r <= 32 {
+		return fmt.Errorf("ShellExecute failed (code %d)", r)
+	}
+	return nil
+}
+
+// applyWindowDWMTheme synchronizes the native Win32 frame with the active palette.
+// Mica backdrop attributes are omitted because Gio's D3D11 swapchain is opaque.
+func applyWindowDWMTheme(dark bool, captionCol, borderCol color.NRGBA) {
 	hwnd := findMainWindow()
 	if hwnd == 0 {
 		return
 	}
 	setMainWindowIcon(hwnd)
-	var darkMode uint32 = 1
+	var darkMode uint32
+	if dark {
+		darkMode = 1
+	}
 	// DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win10 1903+/Win11, 19 on Win10 1809)
 	r, _, _ := procDwmSetAttr.Call(hwnd, 20, uintptr(unsafe.Pointer(&darkMode)), unsafe.Sizeof(darkMode))
 	if r != 0 {
 		procDwmSetAttr.Call(hwnd, 19, uintptr(unsafe.Pointer(&darkMode)), unsafe.Sizeof(darkMode))
 	}
-
-	// DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_MAINWINDOW (2, Mica on Win11 22H2+)
-	var backdropType uint32 = 2
-	procDwmSetAttr.Call(hwnd, 38, uintptr(unsafe.Pointer(&backdropType)), unsafe.Sizeof(backdropType))
-
-	// DWMWA_MICA_EFFECT (1029) = 1 (Mica on Win11 21H2 Build 22000)
-	var micaEffect uint32 = 1
-	procDwmSetAttr.Call(hwnd, 1029, uintptr(unsafe.Pointer(&micaEffect)), unsafe.Sizeof(micaEffect))
-
-	// DWMWA_CAPTION_COLOR (35) = 0x00202020 (#202020 in BGR)
-	var captionColor uint32 = 0x00202020
-	procDwmSetAttr.Call(hwnd, 35, uintptr(unsafe.Pointer(&captionColor)), unsafe.Sizeof(captionColor))
-
-	// DWMWA_BORDER_COLOR (34) = 0x00383838 (#383838 in BGR)
-	var borderColor uint32 = 0x00383838
-	procDwmSetAttr.Call(hwnd, 34, uintptr(unsafe.Pointer(&borderColor)), unsafe.Sizeof(borderColor))
-
+	// DWMWA_CAPTION_COLOR (35) and DWMWA_BORDER_COLOR (34) expect COLORREF (0x00BBGGRR).
+	caption := colorToCOLORREF(captionCol)
+	procDwmSetAttr.Call(hwnd, 35, uintptr(unsafe.Pointer(&caption)), unsafe.Sizeof(caption))
+	border := colorToCOLORREF(borderCol)
+	procDwmSetAttr.Call(hwnd, 34, uintptr(unsafe.Pointer(&border)), unsafe.Sizeof(border))
 	// DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_ROUND (2)
 	var cornerPref uint32 = 2
 	procDwmSetAttr.Call(hwnd, 33, uintptr(unsafe.Pointer(&cornerPref)), unsafe.Sizeof(cornerPref))
+}
+
+func applyWindowsDarkTheme() {
+	applyWindowDWMTheme(true, color.NRGBA{R: 0x18, G: 0x18, B: 0x18, A: 0xFF}, color.NRGBA{R: 0x34, G: 0x34, B: 0x34, A: 0xFF})
 }
 
 var (
