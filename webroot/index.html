@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#121316">
+<meta name="theme-color" content="#101418">
 <title>TeleWEB</title>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/app.css">
@@ -38,12 +38,10 @@
 <symbol id="i-chevron-right" viewBox="0 -960 960 960"><path d="M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z"/></symbol>
 <symbol id="i-chevron-down" viewBox="0 -960 960 960"><path d="M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z"/></symbol>
 <symbol id="i-motion" viewBox="0 -960 960 960"><path d="M160-160v-480h480v480H160Zm80-80h320v-320H240v320Zm160-240v-80h320v320h-80v-240H400Zm160-160v-80h320v320h-80v-240H560Z"/></symbol>
-<symbol id="i-add" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></symbol>
 <symbol id="i-bolt" viewBox="0 -960 960 960"><path d="m393-165 277-345H466l64-285H323l-72 370h179l-37 260Z"/></symbol>
 <symbol id="i-dns" viewBox="0 -960 960 960"><path d="M200-120q-33 0-56.5-23.5T120-200v-160q0-33 23.5-56.5T200-440h560q33 0 56.5 23.5T840-360v160q0 33-23.5 56.5T760-120H200Zm0-400q-33 0-56.5-23.5T120-600v-160q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v160q0 33-23.5 56.5T760-520H200Zm0-80h560v-160H200v160Zm0 400h560v-160H200v160Zm80-440q17 0 28.5-11.5T320-680q0-17-11.5-28.5T280-720q-17 0-28.5 11.5T240-680q0 17 11.5 28.5T280-640Zm0 400q17 0 28.5-11.5T320-280q0-17-11.5-28.5T280-320q-17 0-28.5 11.5T240-280q0 17 11.5 28.5T280-240Z"/></symbol>
 <symbol id="i-hub" viewBox="0 -960 960 960"><path d="M440-280v-160H280v160h160Zm240 0v-160H520v160h160ZM440-520v-160H280v160h160Zm240 0v-160H520v160h160ZM200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Z"/></symbol>
 <symbol id="i-shield" viewBox="0 -960 960 960"><path d="M480-80q-139-35-229.5-159.5T160-516v-244l320-120 320 120v244q0 152-90.5 276.5T480-80Zm0-84q104-33 172-132t68-220v-189l-240-90-240 90v189q0 121 68 220t172 132Zm0-316Z"/></symbol>
-<symbol id="i-battery" viewBox="0 -960 960 960"><path d="M680-80H280q-33 0-56.5-23.5T200-160v-640q0-33 23.5-56.5T280-880h400q33 0 56.5 23.5T760-800v640q0 33-23.5 56.5T680-80Zm0-80v-640H280v640h400ZM400-200h160v-80H400v80ZM280-360h400v-320H280v320Z"/></symbol>
 <symbol id="i-battery-horiz" viewBox="0 -960 960 960"><path d="M160-280q-33 0-56.5-23.5T80-360v-240q0-33 23.5-56.5T160-680h600q33 0 56.5 23.5T840-600v40h40v160h-40v40q0 33-23.5 56.5T760-280H160Zm0-80h600v-240H160v240Zm80-60h320v-120H240v120Z"/></symbol>
 <symbol id="i-rocket" viewBox="0 -960 960 960"><path d="M480-80q-33 0-56.5-23.5T400-160v-80l-80-80v-120q0-33 23.5-56.5T400-520h160q33 0 56.5 23.5T640-440v120l-80 80v80q0 33-23.5 56.5T480-80ZM320-640q0-67 47-113.5T480-800q66 0 113 46.5T640-640H320Zm80-240h160v80H400v-80Z"/></symbol>
 <symbol id="i-swap" viewBox="0 -960 960 960"><path d="M280-160 80-360l200-200 56 57-103 103h287v80H233l103 103-56 57Zm400-240-56-57 103-103H440v-80h287L624-743l56-57 200 200-200 200Z"/></symbol>
@@ -85,7 +83,7 @@
     <div class="hero" id="hero-card">
       <div class="hero-head">
         <span class="hero-icon" aria-hidden="true">
-          <svg class="icon s36"><use href="#i-tg"/></svg>
+          <svg class="icon s36" aria-hidden="true"><use href="#i-tg"/></svg>
         </span>
         <div class="hero-titles">
           <div class="hero-state" id="hero-state">Опрос службы…</div>
@@ -146,7 +144,7 @@
       <div class="row-between">
         <h2 class="subhead subhead-tight">Диагностика системы</h2>
         <button class="btn tonal with-icon compact state" type="button" id="btnRunDiagnostics" onclick="runDiagnostics()">
-          <svg class="icon s16" aria-hidden="true"><use href="#i-play"/></svg>
+          <svg class="icon s18" aria-hidden="true"><use href="#i-play"/></svg>
           <span>Запустить</span>
         </button>
       </div>
@@ -168,17 +166,17 @@
       <div class="card compact-pad">
         <h2 class="subhead subhead-tight">Быстрые профили в 1 клик</h2>
         <div class="preset-grid">
-          <button type="button" class="btn text preset-btn state" id="btnPresetEco">
+          <button type="button" class="preset-btn state" id="btnPresetEco" aria-pressed="false">
             <span class="preset-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-battery-horiz"/></svg></span>
             <span class="preset-name">Эко</span>
             <span class="preset-sub">Батарея</span>
           </button>
-          <button type="button" class="btn text preset-btn state" id="btnPresetTurbo">
+          <button type="button" class="preset-btn state" id="btnPresetTurbo" aria-pressed="false">
             <span class="preset-icon"><svg class="icon s20 preset-tilt" aria-hidden="true"><use href="#i-rocket"/></svg></span>
             <span class="preset-name">Турбо</span>
             <span class="preset-sub">H2 Медиа</span>
           </button>
-          <button type="button" class="btn text preset-btn state" id="btnPresetBypass">
+          <button type="button" class="preset-btn state" id="btnPresetBypass" aria-pressed="false">
             <span class="preset-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-shield"/></svg></span>
             <span class="preset-name">Обход</span>
             <span class="preset-sub">Анти-блок</span>
@@ -251,7 +249,7 @@
           </span>
         </label>
 
-        <label class="list-item clickable state">
+        <label class="list-item two-line clickable state">
           <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-motion"/></svg></span>
           <span class="li-text">
             <span class="li-primary">Очередь медиа</span>
@@ -259,7 +257,7 @@
           </span>
           <span class="li-trail"><input type="checkbox" class="switch" role="switch" id="swMediaQueue" aria-label="Очередь медиа"></span>
         </label>
-        <label class="list-item clickable state">
+        <label class="list-item two-line clickable state">
           <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-science"/></svg></span>
           <span class="li-text">
             <span class="li-primary">Прямой WSS для медиа через DNS</span>
@@ -346,7 +344,7 @@
           <label class="field-label" for="selectPoolSize">Пул предпрогретых WSS-сокетов</label>
           <div class="field-box">
             <svg aria-hidden="true" class="icon s20"><use href="#i-tune"/></svg>
-            <select id="selectPoolSize" onchange="$('saveConfigBtn').click()">
+            <select id="selectPoolSize">
               <option value="0">Отключен (0)</option>
               <option value="1">Эконом (1 на DC)</option>
               <option value="2">Стандарт (2 на DC, реком.)</option>
@@ -363,7 +361,7 @@
           <label class="field-label" for="selectTLSEvasion">Обход DPI на TLS-рукопожатии</label>
           <div class="field-box">
             <svg aria-hidden="true" class="icon s20"><use href="#i-shield"/></svg>
-            <select id="selectTLSEvasion" onchange="$('saveConfigBtn').click()">
+            <select id="selectTLSEvasion">
               <option value="auto">Авто-эскалация (реком.)</option>
               <option value="split">Фрагментация SNI (Split)</option>
               <option value="aggressive">Усиленный (SubHeader + Padding)</option>
@@ -410,7 +408,7 @@
             </span>
           </div>
         </div>
-        <div class="list-item">
+        <div class="media-summary-tile">
           <span class="li-text">
             <span class="li-primary">Медиасессии</span>
             <span class="li-secondary" id="mediaActivity">—</span>
@@ -443,7 +441,7 @@
           <span>Очистить</span>
         </button>
       </div>
-      <pre class="log-view" id="logView" tabindex="0" aria-label="Log contents">Loading logs…</pre>
+      <pre class="log-view" id="logView" tabindex="0" aria-label="Содержимое журнала">Loading logs…</pre>
       <div class="log-suppressed" id="log-suppressed" hidden></div>
     </div>
   </section>
@@ -512,7 +510,7 @@
 <div class="scrim" id="theme-scrim" onclick="closeThemeSheet()"></div>
 
 <!-- Material 3 Theme Bottom Sheet -->
-<div class="sheet theme-sheet" id="theme-sheet" role="dialog" aria-modal="true" aria-labelledby="theme-sheet-title">
+<div class="sheet theme-sheet" id="theme-sheet" role="dialog" aria-modal="true" aria-labelledby="theme-sheet-title" inert>
   <button type="button" class="sheet-drag" aria-label="Закрыть"><span class="handle"></span></button>
   
   <div class="row-between">
@@ -525,7 +523,7 @@
   <!-- Live preview -->
   <div class="theme-preview" aria-hidden="true">
     <div class="tp-hero">
-      <span class="tp-icon"><svg class="icon s20"><use href="#i-tg"/></svg></span>
+      <span class="tp-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-tg"/></svg></span>
       <span class="tp-lines"><span class="tp-line w70"></span><span class="tp-line w45"></span></span>
     </div>
     <div class="tp-row">
@@ -594,7 +592,7 @@
 <div class="scrim" id="stealth-scrim" onclick="closeStealthSheet()"></div>
 
 <!-- Material 3 Stealth / Hiding Mode Bottom Sheet (Bindhosts UX) -->
-<div class="sheet" id="stealth-sheet" role="dialog" aria-modal="true" aria-labelledby="stealth-sheet-title">
+<div class="sheet" id="stealth-sheet" role="dialog" aria-modal="true" aria-labelledby="stealth-sheet-title" inert>
   <button type="button" class="sheet-drag" aria-label="Закрыть"><span class="handle"></span></button>
 
   <div class="row-between">
@@ -634,6 +632,9 @@
     Правила SuSFS действуют на уровне ядра до перезагрузки; флаг Stealth также замораживает динамический статус в module.prop и помечает пути как u:object_r:system_file:s0.
   </p>
 </div>
+
+<!-- Route Change Announcer (Screen Readers) -->
+<div class="sr-sprite" id="route-announcer" aria-live="polite" aria-atomic="true"></div>
 
 <!-- Floating Snackbar -->
 <div class="snackbar" id="toast" role="status" aria-live="polite"></div>

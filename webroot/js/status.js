@@ -94,7 +94,7 @@ function render() {
       if (!state.apps || state.apps.length === 0) {
         appsList.innerHTML = `
           <div class="list-item">
-            <span class="li-icon"><svg class="icon s20"><use href="#i-apps"/></svg></span>
+            <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-apps"/></svg></span>
             <span class="li-text">
               <span class="li-primary">Ожидание трафика Telegram</span>
             </span>
@@ -111,7 +111,7 @@ function render() {
           } else if (app.iconNormal) {
             iconHtml = `<div class="app-ico-wrap monet"><img class="app-ico-img monet-tinted" src="${esc(app.iconNormal)}" alt=""></div>`;
           } else {
-            iconHtml = `<div class="app-ico-wrap monet"><svg class="icon s24"><use href="#i-tg"/></svg></div>`;
+            iconHtml = `<div class="app-ico-wrap monet"><svg class="icon s24" aria-hidden="true"><use href="#i-tg"/></svg></div>`;
           }
           item.innerHTML = `
             <span class="li-icon">${iconHtml}</span>
@@ -145,14 +145,20 @@ function render() {
     }
 
     const media = state.media || {};
-    $("mediaActivity").textContent = `Активны ${media.active || 0} · Подключаются ${media.connecting || 0} · В очереди ${media.waiting || 0}`;
+    if ($("mediaActivity")) {
+      $("mediaActivity").textContent = `Активны ${media.active || 0} · Подключаются ${media.connecting || 0} · В очереди ${media.waiting || 0}`;
+    }
     const rates = [media.bps5, media.bps15, media.bps60].map(n => formatBytes(n || 0) + "/с");
-    $("mediaRates").textContent = `За 5 / 15 / 60 с — ${rates.join(" · ")}`;
-    $("mediaProgress").textContent = `WSS · Ждут ответа ${media.pending || 0} · Первый ответ ${media.firstResponseMs || 0} мс · Макс. ожидание ${media.maxPendingMs || 0} мс · Обрывы ${media.partialTransfers || 0}`;
+    if ($("mediaRates")) {
+      $("mediaRates").textContent = `За 5 / 15 / 60 с — ${rates.join(" · ")}`;
+    }
+    if ($("mediaProgress")) {
+      $("mediaProgress").textContent = `WSS · Ждут ответа ${media.pending || 0} · Первый ответ ${media.firstResponseMs || 0} мс · Макс. ожидание ${media.maxPendingMs || 0} мс · Обрывы ${media.partialTransfers || 0}`;
+    }
 
     // Routing Switches & Inputs
-    $("swMediaQueue").checked = !!state.mediaQueue;
-    $("swMediaDirectDNS").checked = !!state.mediaDirectDNS;
+    if ($("swMediaQueue")) $("swMediaQueue").checked = !!state.mediaQueue;
+    if ($("swMediaDirectDNS")) $("swMediaDirectDNS").checked = !!state.mediaDirectDNS;
     if ($("swCFPriority")) $("swCFPriority").checked = !!state.cfPriority;
     if ($("swCFBalance")) $("swCFBalance").checked = !!state.cfBalance;
     if ($("swDoH")) $("swDoH").checked = !!state.dohEnabled;
@@ -188,6 +194,9 @@ function render() {
 
     if ($("btnNetRenew")) {
       $("btnNetRenew").hidden = !!(state.isAndroid === false);
+    }
+    if (typeof syncPresetActiveState === "function") {
+      syncPresetActiveState();
     }
   }
 

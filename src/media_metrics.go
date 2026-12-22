@@ -135,6 +135,7 @@ func (p *mediaProgress) stalled(now int64, limit time.Duration) bool {
 
 func (p *mediaProgress) finish() {
 	if p.since != 0 {
+		p.since = 0
 		mediaTotals.pending.Add(-1)
 	}
 }
