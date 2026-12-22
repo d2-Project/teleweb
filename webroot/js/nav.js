@@ -4,12 +4,18 @@ let lastMainPage = "control";
 const TOP_PAGES = ["control", "routing", "logs"];
 const PAGE_TITLES = {
   control: "Состояние",
-  routing: "Маршрутизация",
+  routing: "Маршруты",
   logs: "Журналы",
   settings: "Настройки"
 };
 
-const SLIDE_EASE = "cubic-bezier(.2, .8, .2, 1)";
+function slideEase() {
+  if (typeof getComputedStyle === "function") {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--emphasized-decelerate").trim();
+    if (v) return v;
+  }
+  return "cubic-bezier(.05, .7, .1, 1)";
+}
 const pageScroll = {};
 let transitionCleanup = null;
 
@@ -54,7 +60,7 @@ function slidePages(from, to, opt) {
   to.classList.add("active");
 
   const ms = slideDuration(W - Math.abs(dx), opt.v);
-  const timing = { duration: ms, easing: SLIDE_EASE, fill: "forwards" };
+  const timing = { duration: ms, easing: slideEase(), fill: "forwards" };
   const a1 = from.animate([
     { transform: "translateX(" + dx + "px)" },
     { transform: "translateX(" + (-dir * W) + "px)" }
@@ -139,6 +145,11 @@ function navigateTo(pageId, opt) {
     tEl.classList.remove("swap");
     void tEl.offsetWidth;
     tEl.classList.add("swap");
+  }
+  const ann = $("route-announcer");
+  if (ann && PAGE_TITLES[pageId]) {
+    ann.textContent = "";
+    requestAnimationFrame(() => { ann.textContent = PAGE_TITLES[pageId]; });
   }
 
   if (typeof scheduleSync === "function") scheduleSync();
@@ -375,7 +386,7 @@ function swipeEnd(commit, v) {
     }
     return;
   }
-  const timing = { duration: slideDuration(dx), easing: SLIDE_EASE };
+  const timing = { duration: slideDuration(dx), easing: slideEase() };
   if (from) {
     from.style.transform = "";
     from.animate([

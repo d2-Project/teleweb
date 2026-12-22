@@ -145,6 +145,9 @@ func (m *mediaSession) start() {
 }
 
 func (m *mediaSession) finish() {
+	if m == nil {
+		return
+	}
 	if m.started {
 		mediaTotals.active.Add(-1)
 	} else {

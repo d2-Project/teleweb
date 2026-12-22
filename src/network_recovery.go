@@ -123,18 +123,34 @@ func reserveFront(ctx context.Context, host string, epoch uint64) (func(), error
 	}
 }
 
+// frontRecoveryDeadline returns the earliest deadline before host may be
+// retried by a foreground dial, mirroring waitForFrontRecovery.
+func frontRecoveryDeadline(host string, now time.Time) (time.Time, bool) {
+	if host == "" {
+		return time.Time{}, false
+	}
+	routeHealthMu.RLock()
+	state, ok := routeHealth[host]
+	routeHealthMu.RUnlock()
+	if !ok || !now.Before(state.until) {
+		return time.Time{}, false
+	}
+	until := state.until
+	if !state.retryAt.IsZero() && !now.Before(state.providerUntil) {
+		until = state.retryAt
+	}
+	return until, true
+}
+
 // Called only after the remaining routes have failed. The reservation
 // rechecks deadlines atomically after the bounded wait.
 func waitForFrontRecovery(ctx context.Context, host string) bool {
 	if ctx.Err() != nil || isBackgroundDial(ctx) {
 		return false
 	}
-	routeHealthMu.RLock()
-	state := routeHealth[host]
-	routeHealthMu.RUnlock()
-	until := state.until
-	if !state.retryAt.IsZero() && !time.Now().Before(state.providerUntil) {
-		until = state.retryAt
+	until, cooling := frontRecoveryDeadline(host, time.Now())
+	if !cooling {
+		return true
 	}
 	wait := time.Until(until)
 	if wait <= 0 {

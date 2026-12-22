@@ -60,7 +60,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => { t.classList.remove("show"); }, 2800);
+  toast._t = setTimeout(() => { t.classList.remove("show"); }, 4000);
 }
 
 function b64(s) {

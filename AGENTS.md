@@ -261,7 +261,7 @@ The GitHub Actions `release.yml` workflow automatically builds all platforms, ch
 
 | Remote Name | Upstream Repository | Purpose |
 | :--- | :--- | :--- |
-| `origin` | `dea1hwatcher/teleweb` | Canonical TeleWEB repository. |
+| `origin` | `d2-Project/teleweb` | Canonical TeleWEB repository. |
 | `upstream_flowseal` | `Flowseal/tg-ws-proxy` | Upstream Go implementation; reference for CF Worker protocols and routing. |
 | `upstream_spatiumstas`| `spatiumstas/tg-ws-proxy-go` | High-performance Go proxy reference; DoH concurrency and early-boot retries. |
 | `upstream_valnesfjord`| `valnesfjord/tg-ws-proxy-rs` | Rust reference; connection pooling and memory safety patterns. |

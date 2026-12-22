@@ -6,7 +6,7 @@
 
 Полнофункциональный прозрачный WSS-обходчик блокировок Telegram: модуль для Android и десктопные порты для Windows и Linux.
 
-[![Release](https://img.shields.io/github/v/release/dea1hwatcher/teleweb?label=Release)](https://github.com/dea1hwatcher/teleweb/releases/latest)
+[![Release](https://img.shields.io/github/v/release/d2-Project/teleweb?label=Release)](https://github.com/d2-Project/teleweb/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey.svg)](LICENSE)
 
 Модуль предназначен для прозрачного перехвата и обхода блокировок дата-центров Telegram (DC1–DC5) нативно на уровне ядра через `iptables nat REDIRECT` в зашифрованные WebSocket-сессии (WSS). В отличие от классических VPN-приложений (V2Ray, Clash, ByeDPI и др.), этот метод **не создает виртуального сетевого интерфейса (tun)**, не требует настройки прокси внутри мессенджера, не расходует дополнительный заряд батареи и не режет скорость соединения.
@@ -47,7 +47,7 @@
 
 ## Установка
 
-1. Скачайте актуальный архив `teleweb-v...-multiarch.zip` из раздела [Releases](https://github.com/dea1hwatcher/teleweb/releases/latest).
+1. Скачайте актуальный архив `teleweb-v...-multiarch.zip` из раздела [Releases](https://github.com/d2-Project/teleweb/releases/latest).
 2. Установите модуль через Ваш root-менеджер (Magisk, KernelSU, APatch или MMRL).
 3. Перезагрузите устройство.
 4. Служба запустится автоматически при загрузке системы, определит установленные клиенты Telegram и настроит правила iptables.
