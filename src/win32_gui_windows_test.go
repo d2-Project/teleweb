@@ -158,12 +158,154 @@ func TestSetupSystemTray(t *testing.T) {
 		t.Fatal("trayHwnd is 0!")
 	}
 
-	// Post tray click and TaskbarCreated restore messages; must handle smoothly without stalling.
+	// Post tray click, update, and TaskbarCreated restore messages; must handle smoothly without stalling.
+	updateSystemTray(true, "TeleWEB: test active")
 	procPostMessage.Call(hwnd, wmUserTray, 1, wmLButtonUp)
 	if taskbarName, err := windows.UTF16PtrFromString("TaskbarCreated"); err == nil {
 		if msgID, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(taskbarName))); msgID != 0 {
 			procPostMessage.Call(hwnd, msgID, 0, 0)
 		}
+	}
+	cleanup()
+	trayMu.Lock()
+	remaining := trayHwnd
+	trayMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected trayHwnd cleared after cleanup, got 0x%x", remaining)
+	}
+}
+
+func TestShowWindowCmd(t *testing.T) {
+	if got := showWindowCmd(true, true); got != 9 {
+		t.Fatalf("showWindowCmd(restore=true, iconic=true) = %d, want 9 (SW_RESTORE)", got)
+	}
+	if got := showWindowCmd(true, false); got != 5 {
+		t.Fatalf("showWindowCmd(restore=true, iconic=false) = %d, want 5 (SW_SHOW)", got)
+	}
+	if got := showWindowCmd(false, true); got != 5 {
+		t.Fatalf("showWindowCmd(restore=false, iconic=true) = %d, want 5 (SW_SHOW)", got)
+	}
+}
+
+func TestComputeGuiWindowVisibleRespectsTrayHide(t *testing.T) {
+	oldHidden := guiHiddenToTray.Load()
+	oldVis := guiWindowVisible.Load()
+	mainHwndMu.Lock()
+	oldHwnd := mainHwnd
+	mainHwnd = 0
+	mainHwndMu.Unlock()
+	defer func() {
+		guiHiddenToTray.Store(oldHidden)
+		guiWindowVisible.Store(oldVis)
+		mainHwndMu.Lock()
+		mainHwnd = oldHwnd
+		mainHwndMu.Unlock()
+	}()
+
+	guiHiddenToTray.Store(false)
+	if !computeGuiWindowVisible(false) {
+		t.Fatal("expected visible when not minimized and not hidden to tray")
+	}
+	if computeGuiWindowVisible(true) {
+		t.Fatal("expected hidden when minimized")
+	}
+	hideMainWindow()
+	if guiWindowVisible.Load() {
+		t.Fatal("hideMainWindow must mark guiWindowVisible false")
+	}
+	// Simulate ConfigEvent{Mode: Windowed, Focused: false} arriving after SW_HIDE.
+	if computeGuiWindowVisible(false) {
+		t.Fatal("ConfigEvent must not flip visibility back to true while hidden to tray")
+	}
+	showMainWindow(true)
+	if !guiWindowVisible.Load() || !computeGuiWindowVisible(false) {
+		t.Fatal("showMainWindow must restore visibility")
+	}
+}
+
+func TestFindMainWindowAndTrayHideInClosingEventNoDeadlock(t *testing.T) {
+	oldHidden := guiHiddenToTray.Load()
+	oldVis := guiWindowVisible.Load()
+	mainHwndMu.Lock()
+	oldHwnd := mainHwnd
+	mainHwnd = 0
+	mainHwndMu.Unlock()
+	defer func() {
+		guiHiddenToTray.Store(oldHidden)
+		guiWindowVisible.Store(oldVis)
+		mainHwndMu.Lock()
+		mainHwnd = oldHwnd
+		mainHwndMu.Unlock()
+	}()
+
+	done := make(chan error, 1)
+	go func() {
+		w := new(app.Window)
+		w.Option(app.Title("TeleWEB"), app.Size(180, 120))
+		var ops op.Ops
+		var realHwnd uintptr
+		postedClose := false
+		for {
+			e := w.Event()
+			switch e := e.(type) {
+			case app.DestroyEvent:
+				done <- e.Err
+				return
+			case app.Win32ViewEvent:
+				setMainHwnd(e.HWND)
+				realHwnd = e.HWND
+				if realHwnd != 0 && !postedClose {
+					postedClose = true
+					go func() {
+						time.Sleep(150 * time.Millisecond)
+						procPostMessage.Call(realHwnd, 0x0010, 0, 0) // WM_CLOSE
+					}()
+				}
+			case app.ConfigEvent:
+				vis := computeGuiWindowVisible(e.Config.Mode == app.Minimized)
+				guiWindowVisible.Store(vis)
+			case *app.ClosingEvent:
+				e.Abort()
+				// Force the fallback EnumWindows path while Gio's window thread
+				// is blocked in FlushEvents(); GetWindowTextW used to deadlock here.
+				setMainHwnd(0)
+				found := findMainWindow()
+				if found != realHwnd {
+					done <- fmt.Errorf("findMainWindow inside ClosingEvent = 0x%x, want 0x%x", found, realHwnd)
+					return
+				}
+				hideMainWindow()
+				if computeGuiWindowVisible(false) {
+					done <- fmt.Errorf("window remained marked visible after hideMainWindow")
+					return
+				}
+				go func() {
+					time.Sleep(200 * time.Millisecond)
+					if vis, _, _ := procIsWindowVisible.Call(realHwnd); vis != 0 {
+						done <- fmt.Errorf("expected hidden window after WM_CLOSE, IsWindowVisible=%d", vis)
+						return
+					}
+					showMainWindow(true)
+					time.Sleep(150 * time.Millisecond)
+					if vis, _, _ := procIsWindowVisible.Call(realHwnd); vis == 0 {
+						done <- fmt.Errorf("expected visible window after showMainWindow, IsWindowVisible=%d", vis)
+						return
+					}
+					done <- nil
+				}()
+			case app.FrameEvent:
+				e.Frame(&ops)
+			}
+		}
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("tray hide/restore regression failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("deadlock or timeout handling WM_CLOSE -> hide to tray -> restore")
 	}
 }
 
