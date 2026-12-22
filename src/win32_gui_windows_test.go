@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
 	"time"
@@ -423,5 +424,171 @@ func TestClassifyLogLineColor(t *testing.T) {
 	// Substring "dc" inside unrelated words must not highlight as DC telemetry.
 	if got := classifyLogLineColor("broadcast address abcdef updated"); got != colTextSecondary {
 		t.Fatalf("unrelated 'dc' substring highlighted as %v, want %v", got, colTextSecondary)
+	}
+}
+
+func TestPaletteContrastWCAG(t *testing.T) {
+	pals := []struct {
+		name string
+		pal  guiPalette
+	}{
+		{"dark_default", buildDarkPalette(winSystemAppearance{})},
+		{"light_default", buildLightPalette(winSystemAppearance{})},
+		{"dark_system_accent", buildDarkPalette(winSystemAppearance{hasAccent: true, accent: color.NRGBA{R: 0x00, G: 0x20, B: 0x80, A: 0xFF}})},
+		{"light_system_accent", buildLightPalette(winSystemAppearance{hasAccent: true, accent: color.NRGBA{R: 0xEE, G: 0xF5, B: 0x00, A: 0xFF}})},
+		{"high_contrast", buildHighContrastPalette(winSystemAppearance{})},
+	}
+	for _, tc := range pals {
+		p := tc.pal
+		if r := contrastRatio(p.textPrimary, p.cardBg); r < 4.5 {
+			t.Errorf("%s: textPrimary on cardBg contrast %.2f < 4.5", tc.name, r)
+		}
+		if r := contrastRatio(p.textSecondary, p.cardBg); r < 4.5 {
+			t.Errorf("%s: textSecondary on cardBg contrast %.2f < 4.5", tc.name, r)
+		}
+		if r := contrastRatio(p.textTertiary, p.controlBg); r < 4.5 {
+			t.Errorf("%s: textTertiary on controlBg contrast %.2f < 4.5", tc.name, r)
+		}
+		if r := contrastRatio(p.onAccent, p.accent); r < 4.5 {
+			t.Errorf("%s: onAccent on accent contrast %.2f < 4.5", tc.name, r)
+		}
+		if r := contrastRatio(p.accent, p.cardBg); r < 4.5 {
+			t.Errorf("%s: accent on cardBg contrast %.2f < 4.5", tc.name, r)
+		}
+		if r := contrastRatio(p.controlStroke, p.cardBg); r < 3.0 {
+			t.Errorf("%s: controlStroke on cardBg contrast %.2f < 3.0", tc.name, r)
+		}
+		if r := contrastRatio(p.controlStroke, p.controlBg); r < 3.0 {
+			t.Errorf("%s: controlStroke on controlBg contrast %.2f < 3.0", tc.name, r)
+		}
+	}
+}
+
+func TestGUIThemeModePersistenceAndURLAllowlist(t *testing.T) {
+	oldBase := getBaseDir()
+	setBaseDir(t.TempDir())
+	t.Cleanup(func() { setBaseDir(oldBase) })
+
+	if got := loadGUIThemeMode(); got != guiThemeSystem {
+		t.Fatalf("default theme mode = %q, want %q", got, guiThemeSystem)
+	}
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"light", guiThemeLight},
+		{"DARK", guiThemeDark},
+		{"unexpected", guiThemeSystem},
+	} {
+		if err := saveGUIThemeMode(tc.in); err != nil {
+			t.Fatalf("saveGUIThemeMode(%q): %v", tc.in, err)
+		}
+		if got := loadGUIThemeMode(); got != tc.want {
+			t.Fatalf("loadGUIThemeMode() after %q = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	if !isAllowedExternalURL("https://github.com/d2-Project/teleweb") {
+		t.Fatal("https URL must be allowed")
+	}
+	if !isAllowedExternalURL("ms-settings:colors") {
+		t.Fatal("ms-settings URI must be allowed")
+	}
+	for _, bad := range []string{"http://example.com", "file:///C:/Windows/cmd.exe", "cmd.exe", ""} {
+		if isAllowedExternalURL(bad) {
+			t.Fatalf("unsafe URL %q must be rejected", bad)
+		}
+	}
+}
+
+func TestApplyBoolSettingPartialRequestAndRollback(t *testing.T) {
+	oldDispatch := apiDispatch
+	t.Cleanup(func() { apiDispatch = oldDispatch })
+
+	var captured apiRequest
+	calls := 0
+	apiDispatch = func(req apiRequest) (any, error) {
+		calls++
+		captured = req
+		if calls == 1 {
+			return Status{}, nil
+		}
+		return nil, fmt.Errorf("disk read-only")
+	}
+
+	st := &guiState{settingInFlight: make(map[string]bool)}
+	st.swDoH.Value = true
+	st.applyBoolSetting(nil, "doh", false, true)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !st.isInFlight("doh") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if captured.Cmd != "set" || captured.DoHEnabled == nil || !*captured.DoHEnabled {
+		t.Fatalf("unexpected request: %+v", captured)
+	}
+	if captured.CFPriority != nil || captured.CFBalance != nil || captured.H2MediaEnabled != nil || captured.CustomCFDomain != nil {
+		t.Fatalf("partial toggle request mutated unrelated fields: %+v", captured)
+	}
+	st.mu.Lock()
+	if !st.st.DoHEnabled || len(st.pendingRollbacks) != 0 {
+		st.mu.Unlock()
+		t.Fatalf("expected DoHEnabled=true and no rollbacks after success")
+	}
+	st.mu.Unlock()
+
+	// Second toggle fails -> rollback must restore previous switch value on UI thread.
+	st.swDoH.Value = false
+	st.applyBoolSetting(nil, "doh", true, false)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !st.isInFlight("doh") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	st.mu.Lock()
+	if len(st.pendingRollbacks) != 1 {
+		st.mu.Unlock()
+		t.Fatalf("expected 1 queued rollback, got %d", len(st.pendingRollbacks))
+	}
+	for _, fn := range st.pendingRollbacks {
+		fn(st)
+	}
+	st.pendingRollbacks = nil
+	gotVal := st.swDoH.Value
+	gotMsg := st.saveMsg
+	st.mu.Unlock()
+	if !gotVal {
+		t.Fatalf("rollback did not restore swDoH.Value to true")
+	}
+	if !strings.HasPrefix(gotMsg, "Ошибка:") {
+		t.Fatalf("expected error message on failure, got %q", gotMsg)
+	}
+}
+
+func TestTextConfigDirtyAndFilterLogLines(t *testing.T) {
+	if isTextConfigDirty("a.com", "w.dev", "2:1.1.1.1", " a.com ", "w.dev", "2:1.1.1.1") {
+		t.Fatal("trimmed identical values must not be dirty")
+	}
+	if !isTextConfigDirty("b.com", "w.dev", "2:1.1.1.1", "a.com", "w.dev", "2:1.1.1.1") {
+		t.Fatal("changed domain must be dirty")
+	}
+
+	sample := strings.Join([]string{
+		"proxy started on 17841",
+		"ERROR: handshake failed",
+		"DC2 WSS connected",
+		"ordinary line",
+	}, "\n")
+	joinedErr, total, errCnt, wssCnt := filterLogLines(sample, logFilterErrors)
+	if total != 4 || errCnt != 1 || wssCnt != 1 || joinedErr != "ERROR: handshake failed" {
+		t.Fatalf("error filter = (%q, total=%d, err=%d, wss=%d)", joinedErr, total, errCnt, wssCnt)
+	}
+	joinedWSS, _, _, _ := filterLogLines(sample, logFilterWSS)
+	if joinedWSS != "DC2 WSS connected" {
+		t.Fatalf("wss filter = %q", joinedWSS)
 	}
 }
