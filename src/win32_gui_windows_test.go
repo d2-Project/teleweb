@@ -218,3 +218,68 @@ func TestGuiStateRefreshConcurrentRace(t *testing.T) {
 	}
 	<-done
 }
+
+func TestFormatBytesRussianUnits(t *testing.T) {
+	cases := []struct {
+		in   int64
+		want string
+	}{
+		{-5, "0 Б"},
+		{0, "0 Б"},
+		{999, "999 Б"},
+		{1000, "1 КБ"},
+		{1500, "1.5 КБ"},
+		{1_500_000, "1.5 МБ"},
+		{100_000_000, "100 МБ"},
+		{2_000_000_000, "2 ГБ"},
+		{1_250_000_000_000, "1.25 ТБ"},
+	}
+	for _, tc := range cases {
+		if got := formatBytes(tc.in); got != tc.want {
+			t.Errorf("formatBytes(%d) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestGuiStatusEqualDetectsMediaFlags(t *testing.T) {
+	base := Status{PoolSize: 2, DC: map[string]int{"2": 1}}
+	same := Status{PoolSize: 2, DC: map[string]int{"2": 1}}
+	if !guiStatusEqual(base, same) {
+		t.Fatal("identical statuses reported unequal")
+	}
+	withQueue := Status{PoolSize: 2, MediaQueue: true, DC: map[string]int{"2": 1}}
+	if guiStatusEqual(base, withQueue) {
+		t.Fatal("MediaQueue change was not detected")
+	}
+	withDirectDNS := Status{PoolSize: 2, MediaDirectDNS: true, DC: map[string]int{"2": 1}}
+	if guiStatusEqual(base, withDirectDNS) {
+		t.Fatal("MediaDirectDNS change was not detected")
+	}
+}
+
+func TestDecodeAppIconPNG(t *testing.T) {
+	img, err := decodeAppIconPNG(appIconPNG)
+	if err != nil {
+		t.Fatalf("decodeAppIconPNG failed: %v", err)
+	}
+	b := img.Bounds()
+	if b.Dx() <= 0 || b.Dy() <= 0 {
+		t.Fatalf("decoded icon has empty bounds: %v", b)
+	}
+}
+
+func TestClassifyLogLineColor(t *testing.T) {
+	if got := classifyLogLineColor("ERROR: handshake failed"); got != colError {
+		t.Fatalf("error line color = %v, want %v", got, colError)
+	}
+	if got := classifyLogLineColor("local proxy listening on 127.0.0.1:17841"); got != colSuccess {
+		t.Fatalf("listening line color = %v, want %v", got, colSuccess)
+	}
+	if got := classifyLogLineColor("DC2 media=true WSS connected"); got != colAccent {
+		t.Fatalf("dc2/wss line color = %v, want %v", got, colAccent)
+	}
+	// Substring "dc" inside unrelated words must not highlight as DC telemetry.
+	if got := classifyLogLineColor("broadcast address abcdef updated"); got != colTextSecondary {
+		t.Fatalf("unrelated 'dc' substring highlighted as %v, want %v", got, colTextSecondary)
+	}
+}
