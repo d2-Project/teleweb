@@ -10,6 +10,7 @@
   /* Typography scale & Tracking (M3 & M3 Expressive, root 1rem = 16px) */
   --md-font: "Roboto Flex", Roboto, "Google Sans Text", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --md-font-code: "Roboto Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --ts-headline-large: 2rem;     --lh-headline-large: 2.5rem;    --tracking-headline-large: 0em;
   --ts-headline-small: 1.5rem;   --lh-headline-small: 2rem;      --tracking-headline-small: 0em;
   --ts-title-large: 1.375rem;    --lh-title-large: 1.75rem;      --tracking-title-large: 0em;
   --ts-title-medium: 1rem;       --lh-title-medium: 1.5rem;      --tracking-title-medium: 0.009em;
@@ -40,7 +41,7 @@
   --standard: cubic-bezier(.2, 0, 0, 1);
   --ease-effects: cubic-bezier(.2, 0, 0, 1);
   --emphasized-decelerate: cubic-bezier(.05, .7, .1, 1);
-  --emphasized-accelerate: cubic-bezier(.3, 0, .8, -.15);
+  --emphasized-accelerate: cubic-bezier(.3, 0, .8, .15);
 
   /* Durations */
   --dur-extra-short: 50ms;
@@ -216,7 +217,7 @@ svg.icon.s20 { width: 20px; height: 20px; }
 svg.icon.s24 { width: 24px; height: 24px; }
 svg.icon.s36 { width: 36px; height: 36px; }
 
-:where(button, a, input, textarea, [tabindex]):focus-visible {
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
   outline: 3px solid var(--md-sys-color-primary);
   outline-offset: 2px;
 }
@@ -285,6 +286,11 @@ svg.icon.s36 { width: 36px; height: 36px; }
 }
 .app-bar.scrolled {
   background: var(--md-sys-color-surface-container);
+}
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .app-bar .title {
   flex: 1;
@@ -567,7 +573,7 @@ body.swiping .state::after {
   color: var(--md-sys-color-on-surface);
   border-radius: var(--shape-extra-small);
   transition: background-color var(--dur-short) var(--standard),
-              border-radius 0.2s ease,
+              border-radius var(--dur-medium) var(--standard),
               transform var(--dur-short) var(--spring);
 }
 .list-item.state:active {
@@ -811,8 +817,8 @@ body.swiping .state::after {
   outline: none;
 }
 .field-box select option {
-  background: var(--md-sys-color-surface-container, #1e1e24);
-  color: var(--md-sys-color-on-surface, #e6e1e5);
+  background: var(--md-sys-color-surface-container, #1c2024);
+  color: var(--md-sys-color-on-surface, #e0e2e8);
 }
 .field-box:has(input:focus-visible),
 .field-box:has(select:focus-visible),
@@ -877,11 +883,6 @@ body.swiping .state::after {
 .btn.tonal {
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
-}
-.btn.outlined {
-  background: transparent;
-  color: var(--md-sys-color-primary);
-  border: 1px solid var(--md-sys-color-outline);
 }
 .btn.text {
   background: transparent;
@@ -1092,12 +1093,16 @@ html.scroll-locked .snackbar {
 }
 .segmented .seg .check {
   width: 0;
+  opacity: 0;
+  transform: scale(0.7);
   overflow: hidden;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: width var(--dur-short) var(--spring);
+  transition: width var(--dur-short) var(--ease-effects),
+              opacity var(--dur-short) var(--ease-effects),
+              transform var(--dur-medium) var(--spring);
 }
 .segmented .seg.on {
   background: var(--md-sys-color-secondary-container);
@@ -1107,6 +1112,8 @@ html.scroll-locked .snackbar {
 }
 .segmented .seg.on .check {
   width: 18px;
+  opacity: 1;
+  transform: scale(1);
 }
 
 /* ==========================================================================

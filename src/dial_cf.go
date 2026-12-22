@@ -454,6 +454,7 @@ func dialTelegramWS(ctx context.Context, dc int, isMedia bool, isTest bool) (*ws
 	domains := cfDomainsCached()
 
 	var recoveryHost string
+	var recoveryUntil time.Time
 	var candidates []dialCandidate
 	var deferCandidates []dialCandidate
 	seenFronts := make(map[string]bool)
@@ -646,10 +647,12 @@ func dialTelegramWS(ctx context.Context, dc int, isMedia bool, isTest bool) (*ws
 		// instead of a verdict.
 		if len(domains) > 0 {
 			start := int(atomic.AddUint64(&cfFrontSeq, 1) % uint64(len(domains)))
+			now := time.Now()
 			for _, host := range frontCandidatesForRaceForScope(dc, isMedia, domains, start, maxFrontsPerRace) {
-				if routeCoolingDown(host) {
-					if recoveryHost == "" {
+				if until, cooling := frontRecoveryDeadline(host, now); cooling {
+					if recoveryHost == "" || until.Before(recoveryUntil) {
 						recoveryHost = host
+						recoveryUntil = until
 					}
 					continue
 				}

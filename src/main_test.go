@@ -1576,3 +1576,80 @@ func TestMediaOptionsAPIRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestFrontRecoveryDeadlineAndProviderGate(t *testing.T) {
+	isolateRecoveryTest(t)
+	now := time.Now()
+	const (
+		retryHost    = "kws2.retry-early.invalid"
+		providerHost = "kws2.provider-hold.invalid"
+		expiredHost  = "kws2.expired.invalid"
+	)
+	routeHealthMu.Lock()
+	routeHealth[retryHost] = routeHealthState{
+		until:   now.Add(5 * time.Minute),
+		retryAt: now.Add(10 * time.Second),
+	}
+	routeHealth[providerHost] = routeHealthState{
+		until:         now.Add(3 * time.Minute),
+		retryAt:       now.Add(5 * time.Second),
+		providerUntil: now.Add(2 * time.Minute),
+	}
+	routeHealth[expiredHost] = routeHealthState{
+		until: now.Add(-time.Second),
+	}
+	routeHealthMu.Unlock()
+
+	if _, cooling := frontRecoveryDeadline("", now); cooling {
+		t.Fatal("empty host reported cooling")
+	}
+	if _, cooling := frontRecoveryDeadline("kws2.missing.invalid", now); cooling {
+		t.Fatal("missing host reported cooling")
+	}
+	if _, cooling := frontRecoveryDeadline(expiredHost, now); cooling {
+		t.Fatal("expired host reported cooling")
+	}
+
+	retryDeadline, cooling := frontRecoveryDeadline(retryHost, now)
+	if !cooling || !retryDeadline.Equal(now.Add(10*time.Second)) {
+		t.Fatalf("retry host deadline = (%v, %t), want retryAt", retryDeadline, cooling)
+	}
+	providerDeadline, cooling := frontRecoveryDeadline(providerHost, now)
+	if !cooling || !providerDeadline.Equal(now.Add(3*time.Minute)) {
+		t.Fatalf("provider-gated host deadline = (%v, %t), want until", providerDeadline, cooling)
+	}
+	if !retryDeadline.Before(providerDeadline) {
+		t.Fatalf("expected retryAt (%v) before provider-gated until (%v)", retryDeadline, providerDeadline)
+	}
+}
+
+func TestMediaProgressAndNilSessionFinishIdempotent(t *testing.T) {
+	prevPending := mediaTotals.pending.Load()
+	prevActive := mediaTotals.active.Load()
+	prevConnecting := mediaTotals.connecting.Load()
+	defer func() {
+		mediaTotals.pending.Store(prevPending)
+		mediaTotals.active.Store(prevActive)
+		mediaTotals.connecting.Store(prevConnecting)
+	}()
+
+	mediaTotals.pending.Add(1)
+	p := mediaProgress{since: time.Now().UnixNano()}
+	p.finish()
+	p.finish()
+	if p.since != 0 {
+		t.Fatalf("mediaProgress.since = %d after finish, want 0", p.since)
+	}
+	if got := mediaTotals.pending.Load(); got != prevPending {
+		t.Fatalf("mediaTotals.pending = %d after double finish, want %d", got, prevPending)
+	}
+
+	var nilSession *mediaSession
+	nilSession.finish()
+	if got := mediaTotals.active.Load(); got != prevActive {
+		t.Fatalf("mediaTotals.active = %d after nil finish, want %d", got, prevActive)
+	}
+	if got := mediaTotals.connecting.Load(); got != prevConnecting {
+		t.Fatalf("mediaTotals.connecting = %d after nil finish, want %d", got, prevConnecting)
+	}
+}
