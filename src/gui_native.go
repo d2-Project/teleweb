@@ -3,9 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
+	"math"
 	"os"
 	"runtime"
 	"strconv"
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -24,20 +28,20 @@ import (
 	"gioui.org/widget/material"
 )
 
-// WinUI 3 Fluent Design Dark Theme Tokens
+// WinUI 3 Fluent Design Dark Theme Tokens (tonal surface stepping, borderless cards)
 var (
-	colMicaBg           = color.NRGBA{R: 0x20, G: 0x20, B: 0x20, A: 0xFF} // SolidBackgroundFillColorBase (#202020)
-	colNavPaneBg        = color.NRGBA{R: 0x1A, G: 0x1A, B: 0x1A, A: 0xFF} // NavigationViewDefaultPaneBackground (#1A1A1A)
-	colNavPaneActive    = color.NRGBA{R: 0x33, G: 0x36, B: 0x3D, A: 0xFF} // Active nav item fill (#33363D)
-	colNavPaneHover     = color.NRGBA{R: 0x27, G: 0x2A, B: 0x30, A: 0xFF} // Hover nav item fill (#272A30)
-	colCardBg           = color.NRGBA{R: 0x2B, G: 0x2B, B: 0x2B, A: 0xFF} // CardBackgroundFillColorDefault (#2B2B2B)
-	colCardStroke       = color.NRGBA{R: 0x38, G: 0x38, B: 0x38, A: 0xFF} // CardStrokeColorDefault (#383838)
-	colControlBg        = color.NRGBA{R: 0x2E, G: 0x2E, B: 0x2E, A: 0xFF} // ControlFillColorDefault (#2E2E2E)
-	colControlBgHover   = color.NRGBA{R: 0x38, G: 0x38, B: 0x38, A: 0xFF} // ControlFillColorSecondary
-	colControlBgPressed = color.NRGBA{R: 0x27, G: 0x27, B: 0x27, A: 0xFF} // ControlFillColorTertiary
-	colControlStroke    = color.NRGBA{R: 0x48, G: 0x48, B: 0x48, A: 0xFF} // ControlStrokeColorDefault (#484848)
-	colDivider          = color.NRGBA{R: 0x30, G: 0x30, B: 0x30, A: 0xFF} // DividerStrokeColorDefault (#303030)
-	colTerminalBg       = color.NRGBA{R: 0x16, G: 0x16, B: 0x16, A: 0xFF} // Dark Log View Container (#161616)
+	colMicaBg           = color.NRGBA{R: 0x1E, G: 0x1E, B: 0x1E, A: 0xFF} // Canvas (#1E1E1E)
+	colNavPaneBg        = color.NRGBA{R: 0x18, G: 0x18, B: 0x18, A: 0xFF} // Sidebar (#181818)
+	colNavPaneActive    = color.NRGBA{R: 0x2E, G: 0x31, B: 0x36, A: 0xFF} // Active nav fill (#2E3136)
+	colNavPaneHover     = color.NRGBA{R: 0x24, G: 0x26, B: 0x2A, A: 0xFF} // Hover nav fill (#24262A)
+	colCardBg           = color.NRGBA{R: 0x27, G: 0x27, B: 0x27, A: 0xFF} // Surface card (#272727)
+	colSubTileBg        = color.NRGBA{R: 0x2E, G: 0x2E, B: 0x2E, A: 0xFF} // Nested tile (#2E2E2E)
+	colControlBg        = color.NRGBA{R: 0x30, G: 0x30, B: 0x30, A: 0xFF} // Control fill (#303030)
+	colControlBgHover   = color.NRGBA{R: 0x3A, G: 0x3A, B: 0x3A, A: 0xFF} // Control hover (#3A3A3A)
+	colControlBgPressed = color.NRGBA{R: 0x25, G: 0x25, B: 0x25, A: 0xFF} // Control pressed (#252525)
+	colControlStroke    = color.NRGBA{R: 0x4A, G: 0x4A, B: 0x4A, A: 0xFF} // Interactive control stroke (#4A4A4A)
+	colDivider          = color.NRGBA{R: 0x34, G: 0x34, B: 0x34, A: 0xFF} // Structural divider (#343434)
+	colTerminalBg       = color.NRGBA{R: 0x14, G: 0x14, B: 0x14, A: 0xFF} // Log view container (#141414)
 
 	// Windows 11 Accent: SystemAccentColor (Dark)
 	colAccent          = color.NRGBA{R: 0x60, G: 0xCD, B: 0xFF, A: 0xFF} // #60CDFF
@@ -46,23 +50,18 @@ var (
 	colOnAccent        = color.NRGBA{R: 0x00, G: 0x27, B: 0x3F, A: 0xFF} // Contrast navy on accent (#00273F)
 	colAccentContainer = color.NRGBA{R: 0x00, G: 0x3C, B: 0x5C, A: 0xFF} // #003C5C
 
-	// Text Tokens
-	colTextPrimary   = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF} // TextFillColorPrimary (#FFFFFF)
-	colTextSecondary = color.NRGBA{R: 0xD1, G: 0xD1, B: 0xD1, A: 0xFF} // TextFillColorSecondary (#D1D1D1)
-	colTextTertiary  = color.NRGBA{R: 0x8E, G: 0x8E, B: 0x8E, A: 0xFF} // TextFillColorTertiary (#8E8E8E)
+	// Text Tokens (WCAG AA verified: tertiary #A6A6A6 on #272727 >= 6.2:1)
+	colTextPrimary   = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF} // #FFFFFF
+	colTextSecondary = color.NRGBA{R: 0xD1, G: 0xD1, B: 0xD1, A: 0xFF} // #D1D1D1
+	colTextTertiary  = color.NRGBA{R: 0xA6, G: 0xA6, B: 0xA6, A: 0xFF} // #A6A6A6
 
 	// Status Tokens
-	colSuccess          = color.NRGBA{R: 0x6C, G: 0xCB, B: 0x5F, A: 0xFF} // #6CCB5F
-	colSuccessContainer = color.NRGBA{R: 0x16, G: 0x38, B: 0x1C, A: 0xFF} // #16381C
-	colSuccessStroke    = color.NRGBA{R: 0x2B, G: 0x59, B: 0x32, A: 0xFF} // #2B5932
-
+	colSuccess        = color.NRGBA{R: 0x6C, G: 0xCB, B: 0x5F, A: 0xFF} // #6CCB5F
 	colError          = color.NRGBA{R: 0xFF, G: 0x99, B: 0xA4, A: 0xFF} // #FF99A4
-	colErrorContainer = color.NRGBA{R: 0x54, G: 0x22, B: 0x28, A: 0xFF} // #542228 (Stop button fill)
-	colErrorStroke    = color.NRGBA{R: 0x7E, G: 0x2D, B: 0x37, A: 0xFF} // #7E2D37 (Stop button stroke)
-
-	colWarning          = color.NRGBA{R: 0xFC, G: 0xE1, B: 0x00, A: 0xFF} // #FCE100
-	colWarningContainer = color.NRGBA{R: 0x3A, G: 0x33, B: 0x18, A: 0xFF} // #3A3318
-	colWarningStroke    = color.NRGBA{R: 0x70, G: 0x5E, B: 0x00, A: 0xFF} // #705E00
+	colErrorContainer = color.NRGBA{R: 0x54, G: 0x22, B: 0x28, A: 0xFF} // #542228
+	colErrorStroke    = color.NRGBA{R: 0x7E, G: 0x2D, B: 0x37, A: 0xFF} // #7E2D37
+	colWarning        = color.NRGBA{R: 0xFC, G: 0xE1, B: 0x00, A: 0xFF} // #FCE100
+	colWarningBg      = color.NRGBA{R: 0x36, G: 0x30, B: 0x1A, A: 0xFF} // #36301A
 )
 
 const (
@@ -86,6 +85,9 @@ type guiLogLine struct {
 type guiState struct {
 	mu        sync.Mutex
 	themeOnce sync.Once
+	iconOnce  sync.Once
+	iconOp    paint.ImageOp
+	iconOK    bool
 	st        Status
 	busy      bool
 	activeTab guiTab
@@ -110,6 +112,8 @@ type guiState struct {
 	swCFBalance         widget.Bool
 	swDoH               widget.Bool
 	swH2Media           widget.Bool
+	swMediaQueue        widget.Bool
+	swMediaDirectDNS    widget.Bool
 	swForceTestDC       widget.Bool
 	swDC203             widget.Bool
 	swZoneSNI           widget.Bool
@@ -334,7 +338,8 @@ func guiStatusEqual(a, b Status) bool {
 		a.PoolHits != b.PoolHits || a.PoolMisses != b.PoolMisses || a.PoolIdle != b.PoolIdle ||
 		a.LogSuppressed != b.LogSuppressed || a.Log != b.Log || len(a.DC) != len(b.DC) ||
 		a.CFPriority != b.CFPriority || a.CFBalance != b.CFBalance || a.DoHEnabled != b.DoHEnabled ||
-		a.H2MediaEnabled != b.H2MediaEnabled || a.ForceTestDC != b.ForceTestDC ||
+		a.H2MediaEnabled != b.H2MediaEnabled || a.MediaQueue != b.MediaQueue ||
+		a.MediaDirectDNS != b.MediaDirectDNS || a.ForceTestDC != b.ForceTestDC ||
 		a.DC203DirectTCP != b.DC203DirectTCP || a.ZoneSNI != b.ZoneSNI || a.TLSEvasion != b.TLSEvasion ||
 		a.PoolSize != b.PoolSize || a.CustomCFDomain != b.CustomCFDomain ||
 		a.CustomCFWorker != b.CustomCFWorker || a.DCOverrides != b.DCOverrides {
@@ -398,6 +403,8 @@ func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
 		st.swCFBalance.Value = s.CFBalance
 		st.swDoH.Value = s.DoHEnabled
 		st.swH2Media.Value = s.H2MediaEnabled
+		st.swMediaQueue.Value = s.MediaQueue
+		st.swMediaDirectDNS.Value = s.MediaDirectDNS
 		st.swForceTestDC.Value = s.ForceTestDC
 		st.swDC203.Value = s.DC203DirectTCP
 		st.swZoneSNI.Value = s.ZoneSNI
@@ -534,6 +541,8 @@ func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
 		cfBal := st.swCFBalance.Value
 		doh := st.swDoH.Value
 		h2m := st.swH2Media.Value
+		mQueue := st.swMediaQueue.Value
+		mDirectDNS := st.swMediaDirectDNS.Value
 		tdc := st.swForceTestDC.Value
 		dc203 := st.swDC203.Value
 		zsni := st.swZoneSNI.Value
@@ -553,6 +562,8 @@ func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
 				CFBalance:      &cfBal,
 				DoHEnabled:     &doh,
 				H2MediaEnabled: &h2m,
+				MediaQueue:     &mQueue,
+				MediaDirectDNS: &mDirectDNS,
 				ForceTestDC:    &tdc,
 				DC203DirectTCP: &dc203,
 				ZoneSNI:        &zsni,
@@ -567,7 +578,7 @@ func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
 			if err != nil {
 				st.saveMsg = "Ошибка: " + err.Error()
 			} else {
-				st.saveMsg = "Настройки успешно сохранены!"
+				st.saveMsg = "Настройки сохранены"
 			}
 			st.saveMsgTime = time.Now()
 			st.mu.Unlock()
@@ -587,7 +598,7 @@ func handleGuiEvents(w *app.Window, st *guiState, gtx layout.Context) {
 			if err != nil {
 				st.saveMsg = "Ошибка сброса: " + err.Error()
 			} else {
-				st.saveMsg = "Сетевой стек и DNS успешно сброшены!"
+				st.saveMsg = "Сетевой стек и DNS сброшены"
 			}
 			st.saveMsgTime = time.Now()
 			st.mu.Unlock()
@@ -644,26 +655,162 @@ func guiLayout(st *guiState, gtx layout.Context, th *material.Theme) layout.Dime
 }
 
 // ============================================================================
-// NAVIGATION PANE (WinUI 3 NavigationView)
+// NAVIGATION PANE & VECTOR ICONS (WinUI 3 NavigationView)
 // ============================================================================
+
+type guiIcon uint8
+
+const (
+	iconStatus guiIcon = iota
+	iconRouting
+	iconLogs
+	iconRefresh
+	iconTray
+	iconWarn
+)
+
+func decodeAppIconPNG(data []byte) (image.Image, error) {
+	if len(data) == 0 {
+		return nil, fmt.Errorf("empty icon data")
+	}
+	return png.Decode(bytes.NewReader(data))
+}
+
+func (st *guiState) loadAppIconOp() (paint.ImageOp, bool) {
+	st.iconOnce.Do(func() {
+		img, err := decodeAppIconPNG(appIconPNG)
+		if err != nil {
+			logf("gui: decode app icon: %v", err)
+			return
+		}
+		st.iconOp = paint.NewImageOp(img)
+		st.iconOK = true
+	})
+	return st.iconOp, st.iconOK
+}
+
+func strokeLine(ops *op.Ops, col color.NRGBA, w float32, a, b f32.Point) {
+	var p clip.Path
+	p.Begin(ops)
+	p.MoveTo(a)
+	p.LineTo(b)
+	paint.FillShape(ops, col, clip.Stroke{Path: p.End(), Width: w}.Op())
+}
+
+func fillDot(ops *op.Ops, col color.NRGBA, cx, cy, r float32) {
+	rect := image.Rect(int(math.Round(float64(cx-r))), int(math.Round(float64(cy-r))), int(math.Round(float64(cx+r))), int(math.Round(float64(cy+r))))
+	rr := clip.UniformRRect(rect, int(math.Round(float64(r))))
+	paint.FillShape(ops, col, rr.Op(ops))
+}
+
+func renderVectorIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, kind guiIcon) layout.Dimensions {
+	px := gtx.Dp(size)
+	s := float32(px)
+	w := float32(math.Max(1.4, float64(s)*0.10))
+	ops := gtx.Ops
+
+	switch kind {
+	case iconStatus:
+		pad := s * 0.14
+		gap := s * 0.14
+		tile := (s - 2*pad - gap) / 2
+		rad := int(math.Max(1, float64(tile)*0.28))
+		for row := 0; row < 2; row++ {
+			for c := 0; c < 2; c++ {
+				x := int(math.Round(float64(pad + float32(c)*(tile+gap))))
+				y := int(math.Round(float64(pad + float32(row)*(tile+gap))))
+				sz := int(math.Round(float64(tile)))
+				rect := image.Rect(x, y, x+sz, y+sz)
+				if row == 0 && c == 1 {
+					paint.FillShape(ops, col, clip.UniformRRect(rect, rad).Op(ops))
+				} else {
+					paint.FillShape(ops, col, clip.Stroke{Path: clip.UniformRRect(rect, rad).Path(ops), Width: w}.Op())
+				}
+			}
+		}
+	case iconRouting:
+		ys := [3]float32{0.26, 0.50, 0.74}
+		ks := [3]float32{0.34, 0.68, 0.44}
+		kr := s * 0.095
+		for i := 0; i < 3; i++ {
+			y := s * ys[i]
+			kx := s * ks[i]
+			if kx-kr > s*0.14 {
+				strokeLine(ops, col, w, f32.Pt(s*0.14, y), f32.Pt(kx-kr, y))
+			}
+			if kx+kr < s*0.86 {
+				strokeLine(ops, col, w, f32.Pt(kx+kr, y), f32.Pt(s*0.86, y))
+			}
+			fillDot(ops, col, kx, y, kr)
+		}
+	case iconLogs:
+		rect := image.Rect(int(s*0.18), int(s*0.12), int(s*0.82), int(s*0.88))
+		paint.FillShape(ops, col, clip.Stroke{Path: clip.UniformRRect(rect, int(math.Max(2, float64(s)*0.12))).Path(ops), Width: w}.Op())
+		strokeLine(ops, col, w, f32.Pt(s*0.32, s*0.34), f32.Pt(s*0.68, s*0.34))
+		strokeLine(ops, col, w, f32.Pt(s*0.32, s*0.50), f32.Pt(s*0.68, s*0.50))
+		strokeLine(ops, col, w, f32.Pt(s*0.32, s*0.66), f32.Pt(s*0.56, s*0.66))
+	case iconRefresh:
+		cx, cy := s*0.5, s*0.5
+		r := s * 0.32
+		off := r * 0.7071
+		start := f32.Pt(cx+off, cy-off)
+		var p clip.Path
+		p.Begin(ops)
+		p.MoveTo(start)
+		p.Arc(f32.Pt(-off, off), f32.Pt(-off, off), 1.55*math.Pi)
+		paint.FillShape(ops, col, clip.Stroke{Path: p.End(), Width: w}.Op())
+		// Arrow head at arc start
+		strokeLine(ops, col, w, start, f32.Pt(start.X-s*0.20, start.Y))
+		strokeLine(ops, col, w, start, f32.Pt(start.X, start.Y-s*0.20))
+	case iconTray:
+		strokeLine(ops, col, w, f32.Pt(s*0.50, s*0.16), f32.Pt(s*0.50, s*0.60))
+		strokeLine(ops, col, w, f32.Pt(s*0.32, s*0.44), f32.Pt(s*0.50, s*0.62))
+		strokeLine(ops, col, w, f32.Pt(s*0.68, s*0.44), f32.Pt(s*0.50, s*0.62))
+		var p clip.Path
+		p.Begin(ops)
+		p.MoveTo(f32.Pt(s*0.18, s*0.62))
+		p.LineTo(f32.Pt(s*0.18, s*0.80))
+		p.LineTo(f32.Pt(s*0.82, s*0.80))
+		p.LineTo(f32.Pt(s*0.82, s*0.62))
+		paint.FillShape(ops, col, clip.Stroke{Path: p.End(), Width: w}.Op())
+	case iconWarn:
+		var p clip.Path
+		p.Begin(ops)
+		p.MoveTo(f32.Pt(s*0.50, s*0.14))
+		p.LineTo(f32.Pt(s*0.88, s*0.84))
+		p.LineTo(f32.Pt(s*0.12, s*0.84))
+		p.Close()
+		paint.FillShape(ops, col, clip.Stroke{Path: p.End(), Width: w}.Op())
+		strokeLine(ops, col, w, f32.Pt(s*0.50, s*0.38), f32.Pt(s*0.50, s*0.60))
+		fillDot(ops, col, s*0.50, s*0.72, w*0.55)
+	}
+	return layout.Dimensions{Size: image.Pt(px, px)}
+}
 
 func renderNavPane(st *guiState, gtx layout.Context, th *material.Theme) layout.Dimensions {
 	paint.FillShape(gtx.Ops, colNavPaneBg, clip.Rect{Max: gtx.Constraints.Max}.Op())
 
-	return layout.Inset{Top: unit.Dp(18), Bottom: unit.Dp(16), Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Top: unit.Dp(18), Bottom: unit.Dp(14), Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			// App Header
+			// App Header with embedded PNG icon
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: unit.Dp(12), Bottom: unit.Dp(18)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				return layout.Inset{Left: unit.Dp(10), Bottom: unit.Dp(18)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return fluentCard(gtx, colAccent, color.NRGBA{}, 4, func(gtx layout.Context) layout.Dimensions {
-										return layout.Dimensions{Size: image.Pt(gtx.Dp(unit.Dp(16)), gtx.Dp(unit.Dp(16)))}
-									})
-								}),
-								layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
+							if iconOp, ok := st.loadAppIconOp(); ok {
+								px := gtx.Dp(unit.Dp(24))
+								defer clip.UniformRRect(image.Rect(0, 0, px, px), gtx.Dp(unit.Dp(6))).Push(gtx.Ops).Pop()
+								gtx.Constraints.Min = image.Pt(px, px)
+								gtx.Constraints.Max = image.Pt(px, px)
+								return widget.Image{Src: iconOp, Fit: widget.Contain}.Layout(gtx)
+							}
+							px := gtx.Dp(unit.Dp(20))
+							fillDot(gtx.Ops, colAccent, float32(px)/2, float32(px)/2, float32(px)/2)
+							return layout.Dimensions{Size: image.Pt(px, px)}
+						}),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 									lbl := material.Body1(th, "TeleWEB")
 									lbl.Color = colTextPrimary
@@ -671,19 +818,18 @@ func renderNavPane(st *guiState, gtx layout.Context, th *material.Theme) layout.
 									lbl.Font.Typeface = fontSegoe
 									return lbl.Layout(gtx)
 								}),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									lbl := material.Caption(th, "WSS · Windows")
+									lbl.Color = colTextTertiary
+									lbl.Font.Typeface = fontSegoe
+									return lbl.Layout(gtx)
+								}),
 							)
-						}),
-						layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Caption(th, "WSS Transport · Windows")
-							lbl.Color = colTextTertiary
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
 						}),
 					)
 				})
 			}),
-			// Nav items
+			// Primary Navigation
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				st.mu.Lock()
 				active := st.activeTab
@@ -691,34 +837,32 @@ func renderNavPane(st *guiState, gtx layout.Context, th *material.Theme) layout.
 
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return renderNavItem(gtx, th, &st.tabStatusBtn, "⊞", "Состояние", active == tabStatus)
+						return renderNavItem(gtx, th, &st.tabStatusBtn, iconStatus, "Состояние", active == tabStatus)
 					}),
 					layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return renderNavItem(gtx, th, &st.tabRoutingBtn, "⎕", "Маршрутизация", active == tabRouting)
+						return renderNavItem(gtx, th, &st.tabRoutingBtn, iconRouting, "Маршруты", active == tabRouting)
 					}),
 					layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return renderNavItem(gtx, th, &st.tabLogsBtn, "≣", "Журнал событий", active == tabLogs)
+						return renderNavItem(gtx, th, &st.tabLogsBtn, iconLogs, "Журналы", active == tabLogs)
 					}),
 				)
 			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(24)}.Layout),
-			// Secondary actions (Status refresh & Tray minimize)
+			// Dock footer actions cleanly to the bottom of the sidebar
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return layout.Dimensions{}
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return renderNavFooterBtn(gtx, th, &st.refreshBtn, "↻", "Обновить статус")
+						return renderNavFooterBtn(gtx, th, &st.refreshBtn, iconRefresh, "Обновить")
 					}),
 					layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return renderNavFooterBtn(gtx, th, &st.trayMinimizeBtn, "🗕", "Свернуть в трей")
+						return renderNavFooterBtn(gtx, th, &st.trayMinimizeBtn, iconTray, "В трей")
 					}),
 				)
-			}),
-			// Flexible spacer filling remainder of sidebar
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return layout.Dimensions{}
 			}),
 		)
 	})
@@ -727,14 +871,14 @@ func renderNavPane(st *guiState, gtx layout.Context, th *material.Theme) layout.
 func navBackground(bg color.NRGBA) layout.StackChild {
 	return layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 		if bg.A > 0 {
-			rr := clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, 6)
+			rr := clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(6)))
 			paint.FillShape(gtx.Ops, bg, rr.Op(gtx.Ops))
 		}
 		return layout.Dimensions{Size: gtx.Constraints.Min}
 	})
 }
 
-func renderNavItem(gtx layout.Context, th *material.Theme, btn *widget.Clickable, icon, label string, selected bool) layout.Dimensions {
+func renderNavItem(gtx layout.Context, th *material.Theme, btn *widget.Clickable, icon guiIcon, label string, selected bool) layout.Dimensions {
 	bg := color.NRGBA{}
 	fg := colTextSecondary
 	if selected {
@@ -746,9 +890,8 @@ func renderNavItem(gtx layout.Context, th *material.Theme, btn *widget.Clickable
 
 	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Stack{}.Layout(gtx,
-			// Background
 			navBackground(bg),
-			// Selected Left Vertical Accent Pill (WinUI 3 NavigationView indicator)
+			// Active left accent indicator (WinUI 3 NavigationView)
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 				if !selected {
 					return layout.Dimensions{}
@@ -766,18 +909,15 @@ func renderNavItem(gtx layout.Context, th *material.Theme, btn *widget.Clickable
 				paint.FillShape(gtx.Ops, colAccent, rr.Op(gtx.Ops))
 				return layout.Dimensions{}
 			}),
-			// Content: Icon + Label
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Top: unit.Dp(9), Bottom: unit.Dp(9), Left: unit.Dp(14), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body1(th, icon)
 							iconCol := colTextTertiary
 							if selected {
 								iconCol = colAccent
 							}
-							lbl.Color = iconCol
-							return lbl.Layout(gtx)
+							return renderVectorIcon(gtx, unit.Dp(16), iconCol, icon)
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -796,7 +936,7 @@ func renderNavItem(gtx layout.Context, th *material.Theme, btn *widget.Clickable
 	})
 }
 
-func renderNavFooterBtn(gtx layout.Context, th *material.Theme, btn *widget.Clickable, icon, label string) layout.Dimensions {
+func renderNavFooterBtn(gtx layout.Context, th *material.Theme, btn *widget.Clickable, icon guiIcon, label string) layout.Dimensions {
 	bg := color.NRGBA{}
 	if btn.Hovered() {
 		bg = colNavPaneHover
@@ -808,9 +948,7 @@ func renderNavFooterBtn(gtx layout.Context, th *material.Theme, btn *widget.Clic
 				return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(14), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body2(th, icon)
-							lbl.Color = colTextTertiary
-							return lbl.Layout(gtx)
+							return renderVectorIcon(gtx, unit.Dp(15), colTextTertiary, icon)
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -827,17 +965,15 @@ func renderNavFooterBtn(gtx layout.Context, th *material.Theme, btn *widget.Clic
 }
 
 // ============================================================================
-// COMMON CONTROLS & HELPERS (WinUI 3 Fluent Cards, Buttons, Inputs)
+// COMMON CONTROLS & HELPERS (Tonal Surface Containers, Control-Only Borders)
 // ============================================================================
 
-// fluentCard renders a WinUI 3 rounded card with background fill and 1px border stroke.
+// fluentCard renders a rounded tonal container; stroke is passed only for interactive controls.
 func fluentCard(gtx layout.Context, bg, stroke color.NRGBA, radius int, content layout.Widget) layout.Dimensions {
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			rr := clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, radius)
-			// Background fill
+			rr := clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(unit.Dp(radius)))
 			paint.FillShape(gtx.Ops, bg, rr.Op(gtx.Ops))
-			// 1px Border stroke
 			if stroke.A > 0 {
 				border := clip.Stroke{
 					Path:  rr.Path(gtx.Ops),
@@ -851,6 +987,17 @@ func fluentCard(gtx layout.Context, bg, stroke color.NRGBA, radius int, content 
 	)
 }
 
+func renderInsetDivider(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		h := gtx.Dp(unit.Dp(1))
+		if h < 1 {
+			h = 1
+		}
+		paint.FillShape(gtx.Ops, colDivider, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, h)}.Op())
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
+	})
+}
+
 func renderStyledButton(gtx layout.Context, th *material.Theme, btn *widget.Clickable, text string, bg, hoverBg, pressedBg, stroke, hoverStroke, fg color.NRGBA, weight font.Weight, padX int) layout.Dimensions {
 	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		if btn.Hovered() {
@@ -861,7 +1008,7 @@ func renderStyledButton(gtx layout.Context, th *material.Theme, btn *widget.Clic
 			bg = pressedBg
 		}
 		return fluentCard(gtx, bg, stroke, 6, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: unit.Dp(7), Bottom: unit.Dp(7), Left: unit.Dp(padX), Right: unit.Dp(padX)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(padX), Right: unit.Dp(padX)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(th, text)
 				lbl.Color = fg
 				lbl.Font.Weight = weight
@@ -915,33 +1062,43 @@ func renderPageHeader(gtx layout.Context, th *material.Theme, title, subtitle st
 	})
 }
 
-// renderSettingsCard renders a WinUI 3 SettingsCard: title + subtitle on the left, control on the right.
-func renderSettingsCard(gtx layout.Context, th *material.Theme, title, subtitle string, control layout.Widget) layout.Dimensions {
-	return fluentCard(gtx, colCardBg, colCardStroke, 8, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12), Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body2(th, title)
-							lbl.Color = colTextPrimary
-							lbl.Font.Weight = font.SemiBold
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-						layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Caption(th, subtitle)
-							lbl.Color = colTextSecondary
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-					)
-				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(16)}.Layout),
-				layout.Rigid(control),
-			)
-		})
+func renderSettingsRow(gtx layout.Context, th *material.Theme, title, subtitle string, control layout.Widget) layout.Dimensions {
+	return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12), Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						lbl := material.Body2(th, title)
+						lbl.Color = colTextPrimary
+						lbl.Font.Weight = font.SemiBold
+						lbl.Font.Typeface = fontSegoe
+						return lbl.Layout(gtx)
+					}),
+					layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						lbl := material.Caption(th, subtitle)
+						lbl.Color = colTextSecondary
+						lbl.Font.Typeface = fontSegoe
+						return lbl.Layout(gtx)
+					}),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(16)}.Layout),
+			layout.Rigid(control),
+		)
+	})
+}
+
+func renderGroupedCard(gtx layout.Context, rows []layout.Widget) layout.Dimensions {
+	return fluentCard(gtx, colCardBg, color.NRGBA{}, 12, func(gtx layout.Context) layout.Dimensions {
+		children := make([]layout.FlexChild, 0, len(rows)*2)
+		for i, row := range rows {
+			if i > 0 {
+				children = append(children, layout.Rigid(renderInsetDivider))
+			}
+			children = append(children, layout.Rigid(row))
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	})
 }
 
@@ -959,24 +1116,21 @@ func renderStatusPage(st *guiState, gtx layout.Context, th *material.Theme) layo
 
 	return layout.Inset{Top: unit.Dp(20), Bottom: unit.Dp(20), Left: unit.Dp(24), Right: unit.Dp(24)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		widgets := []layout.Widget{
-			// Page Header with Status Badge
 			func(gtx layout.Context) layout.Dimensions {
-				return renderPageHeader(gtx, th, "Состояние", "Мониторинг соединений, телеметрия и управление службой", func(gtx layout.Context) layout.Dimensions {
-					return renderStatusBadge(gtx, th, s.Running, s.Redirector)
+				return renderPageHeader(gtx, th, "Состояние", "Телеметрия и управление службой", func(gtx layout.Context) layout.Dimensions {
+					return renderStatusIndicator(gtx, th, s.Running, s.Redirector)
 				})
 			},
-			// UAC Elevation Warning InfoBar (WinUI 3 InfoBar)
 			func(gtx layout.Context) layout.Dimensions {
 				return renderElevationInfoBar(st, gtx, th)
 			},
-			// Action Feedback / Error Banner
 			func(gtx layout.Context) layout.Dimensions {
 				if saveMsg == "" || time.Since(saveMsgTime) >= 6*time.Second || !strings.HasPrefix(saveMsg, "Ошибка") {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Bottom: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return fluentCard(gtx, colErrorContainer, colErrorStroke, 8, func(gtx layout.Context) layout.Dimensions {
-						return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return fluentCard(gtx, colErrorContainer, color.NRGBA{}, 8, func(gtx layout.Context) layout.Dimensions {
+						return layout.UniformInset(unit.Dp(12)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Body2(th, saveMsg)
 							lbl.Color = colError
 							lbl.Font.Typeface = fontSegoe
@@ -985,23 +1139,14 @@ func renderStatusPage(st *guiState, gtx layout.Context, th *material.Theme) layo
 					})
 				})
 			},
-			// Hero Card
 			func(gtx layout.Context) layout.Dimensions {
 				return renderHeroCard(st, gtx, th, s, busy)
 			},
 			func(gtx layout.Context) layout.Dimensions {
 				return layout.Spacer{Height: unit.Dp(16)}.Layout(gtx)
 			},
-			// DC Matrix Card
 			func(gtx layout.Context) layout.Dimensions {
 				return renderDCMatrixCard(gtx, th, s)
-			},
-			func(gtx layout.Context) layout.Dimensions {
-				return layout.Spacer{Height: unit.Dp(16)}.Layout(gtx)
-			},
-			// Service Endpoints Card
-			func(gtx layout.Context) layout.Dimensions {
-				return renderServiceInfoCard(gtx, th, s)
 			},
 		}
 
@@ -1011,32 +1156,32 @@ func renderStatusPage(st *guiState, gtx layout.Context, th *material.Theme) layo
 	})
 }
 
-func renderStatusBadge(gtx layout.Context, th *material.Theme, running, redirector bool) layout.Dimensions {
-	bg := colErrorContainer
-	stroke := colErrorStroke
-	fg := colError
-	text := "● Остановлен"
+func renderStatusIndicator(gtx layout.Context, th *material.Theme, running, redirector bool) layout.Dimensions {
+	dotCol := colError
+	text := "Стоп"
 	if running && redirector {
-		bg = colSuccessContainer
-		stroke = colSuccessStroke
-		fg = colSuccess
-		text = "● Активен (WinDivert)"
+		dotCol = colSuccess
+		text = "WinDivert"
 	} else if running {
-		bg = colAccentContainer
-		stroke = color.NRGBA{R: 0x00, G: 0x5C, B: 0x94, A: 0xFF}
-		fg = colAccent
-		text = "● Активен (WSS)"
+		dotCol = colAccent
+		text = "WSS"
 	}
 
-	return fluentCard(gtx, bg, stroke, 12, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Caption(th, text)
-			lbl.Color = fg
+	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			px := gtx.Dp(unit.Dp(8))
+			fillDot(gtx.Ops, dotCol, float32(px)/2, float32(px)/2, float32(px)/2)
+			return layout.Dimensions{Size: image.Pt(px, px)}
+		}),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			lbl := material.Body2(th, text)
+			lbl.Color = colTextSecondary
 			lbl.Font.Weight = font.SemiBold
 			lbl.Font.Typeface = fontSegoe
 			return lbl.Layout(gtx)
-		})
-	})
+		}),
+	)
 }
 
 func renderElevationInfoBar(st *guiState, gtx layout.Context, th *material.Theme) layout.Dimensions {
@@ -1045,15 +1190,14 @@ func renderElevationInfoBar(st *guiState, gtx layout.Context, th *material.Theme
 	}
 
 	return layout.Inset{Bottom: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return fluentCard(gtx, colWarningContainer, colWarningStroke, 8, func(gtx layout.Context) layout.Dimensions {
+		return fluentCard(gtx, colWarningBg, color.NRGBA{}, 10, func(gtx layout.Context) layout.Dimensions {
 			return layout.Stack{}.Layout(gtx,
-				// Left warning accent line
 				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-					barW := gtx.Dp(unit.Dp(4))
+					barW := gtx.Dp(unit.Dp(3))
 					rr := clip.RRect{
 						Rect: image.Rectangle{Max: image.Pt(barW, gtx.Constraints.Min.Y)},
-						NW:   gtx.Dp(unit.Dp(8)),
-						SW:   gtx.Dp(unit.Dp(8)),
+						NW:   gtx.Dp(unit.Dp(10)),
+						SW:   gtx.Dp(unit.Dp(10)),
 					}
 					paint.FillShape(gtx.Ops, colWarning, rr.Op(gtx.Ops))
 					return layout.Dimensions{}
@@ -1062,23 +1206,21 @@ func renderElevationInfoBar(st *guiState, gtx layout.Context, th *material.Theme
 					return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12), Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								lbl := material.H6(th, "⚠")
-								lbl.Color = colWarning
-								return lbl.Layout(gtx)
+								return renderVectorIcon(gtx, unit.Dp(18), colWarning, iconWarn)
 							}),
 							layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										lbl := material.Body2(th, "Требуются права Администратора")
+										lbl := material.Body2(th, "Нужны права администратора")
 										lbl.Color = colTextPrimary
-										lbl.Font.Weight = font.Bold
+										lbl.Font.Weight = font.SemiBold
 										lbl.Font.Typeface = fontSegoe
 										return lbl.Layout(gtx)
 									}),
 									layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										lbl := material.Caption(th, "Для сетевого перехвата WinDivert требуются права Администратора.")
+										lbl := material.Caption(th, "Для перехвата WinDivert")
 										lbl.Color = colTextSecondary
 										lbl.Font.Typeface = fontSegoe
 										return lbl.Layout(gtx)
@@ -1098,21 +1240,83 @@ func renderElevationInfoBar(st *guiState, gtx layout.Context, th *material.Theme
 }
 
 func renderHeroCard(st *guiState, gtx layout.Context, th *material.Theme, s Status, busy bool) layout.Dimensions {
-	return fluentCard(gtx, colCardBg, colCardStroke, 12, func(gtx layout.Context) layout.Dimensions {
+	port := strconv.Itoa(s.Port)
+	if port == "0" {
+		port = "17841"
+	}
+	sub := fmt.Sprintf("Порт %s · Остановлена", port)
+	stateText := "Служба остановлена"
+	stateColor := colTextTertiary
+	if s.Running {
+		stateText = "Служба активна"
+		stateColor = colAccent
+		if s.Redirector {
+			sub = fmt.Sprintf("Порт %s · WinDivert", port)
+		} else {
+			sub = fmt.Sprintf("Порт %s · Ручной прокси", port)
+		}
+	}
+
+	pop := s.LastCFPoP
+	if pop == "" {
+		pop = "—"
+	}
+	type metricItem struct {
+		label string
+		val   string
+	}
+	row1 := []metricItem{
+		{label: "Сессии", val: strconv.FormatInt(s.Active, 10)},
+		{label: "WS-сессии", val: strconv.FormatInt(s.WS, 10)},
+		{label: "Память RSS", val: formatBytes(s.MemNowBytes)},
+	}
+	row2 := []metricItem{
+		{label: "Время работы", val: formatUptime(s.Uptime)},
+		{label: "Трафик", val: "↑" + formatBytes(s.TrafficUpBytes) + "  ↓" + formatBytes(s.TrafficDownBytes)},
+		{label: "CF PoP", val: pop},
+	}
+
+	renderMetricRow := func(gtx layout.Context, items []metricItem) layout.Dimensions {
+		children := make([]layout.FlexChild, 0, len(items)*2)
+		for i, m := range items {
+			if i > 0 {
+				children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout))
+			}
+			item := m
+			children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return fluentCard(gtx, colSubTileBg, color.NRGBA{}, 8, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(10), Left: unit.Dp(14), Right: unit.Dp(14)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								lbl := material.Caption(th, item.label)
+								lbl.Color = colTextTertiary
+								lbl.Font.Typeface = fontSegoe
+								return lbl.Layout(gtx)
+							}),
+							layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								lbl := material.Body1(th, item.val)
+								lbl.Color = colTextPrimary
+								lbl.Font.Weight = font.SemiBold
+								lbl.Font.Typeface = fontSegoe
+								return lbl.Layout(gtx)
+							}),
+						)
+					})
+				})
+			}))
+		}
+		return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, children...)
+	}
+
+	return fluentCard(gtx, colCardBg, color.NRGBA{}, 12, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(unit.Dp(18)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				// Header row
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									stateText := "Служба активна"
-									stateColor := colAccent
-									if !s.Running {
-										stateText = "Служба остановлена"
-										stateColor = colTextTertiary
-									}
 									lbl := material.H6(th, stateText)
 									lbl.Color = stateColor
 									lbl.Font.Weight = font.Bold
@@ -1121,12 +1325,6 @@ func renderHeroCard(st *guiState, gtx layout.Context, th *material.Theme, s Stat
 								}),
 								layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									sub := "DC1–DC5 через WebSocket · Прозрачный перехват (WinDivert)"
-									if !s.Running {
-										sub = "Нажмите «Запустить службу» для старта перехвата и туннелирования"
-									} else if !s.Redirector {
-										sub = "DC1–DC5 через WebSocket · Без WinDivert (ручной прокси)"
-									}
 									lbl := material.Body2(th, sub)
 									lbl.Color = colTextSecondary
 									lbl.Font.Typeface = fontSegoe
@@ -1134,99 +1332,37 @@ func renderHeroCard(st *guiState, gtx layout.Context, th *material.Theme, s Stat
 								}),
 							)
 						}),
-						// Primary Start / Stop Button
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if s.Running {
 								text := "Остановить"
 								if busy {
-									text = "Секунду…"
+									text = "Выполняется…"
 								}
 								return renderDangerButton(gtx, th, &st.heroToggleBtn, text)
 							}
-							text := "Запустить службу"
+							text := "Запустить"
 							if busy {
-								text = "Секунду…"
+								text = "Выполняется…"
 							}
 							return renderAccentButton(gtx, th, &st.heroToggleBtn, text)
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-						// Restart / Reapply Button
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							restartText := "Перезапустить"
 							if busy {
-								restartText = "Секунду…"
+								restartText = "Выполняется…"
 							}
 							return renderStandardButton(gtx, th, &st.heroRestartBtn, restartText)
 						}),
 					)
 				}),
-				layout.Rigid(layout.Spacer{Height: unit.Dp(20)}.Layout),
-				// 6 Metrics in seamless row
+				layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					pop := s.LastCFPoP
-					if pop == "" {
-						pop = "—"
-					}
-					upStr := "↑" + formatBytes(s.TrafficUpBytes)
-					downStr := "↓" + formatBytes(s.TrafficDownBytes)
-
-					type metricItem struct {
-						label string
-						val1  string
-						val2  string
-					}
-
-					metrics := []metricItem{
-						{label: "Сессии", val1: strconv.FormatInt(s.Active, 10)},
-						{label: "WS-сессии", val1: strconv.FormatInt(s.WS, 10)},
-						{label: "Память RSS", val1: formatBytes(s.MemNowBytes)},
-						{label: "Время работы", val1: formatUptime(s.Uptime)},
-						{label: "Трафик", val1: upStr, val2: downStr},
-						{label: "CF PoP", val1: pop},
-					}
-
-					children := make([]layout.FlexChild, 0, len(metrics))
-					for _, m := range metrics {
-						item := m
-						children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									lbl := material.Caption(th, item.label)
-									lbl.Color = colTextTertiary
-									lbl.Font.Typeface = fontSegoe
-									return lbl.Layout(gtx)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									if item.val2 != "" {
-										return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-											layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-												lbl := material.Body1(th, item.val1)
-												lbl.Color = colTextPrimary
-												lbl.Font.Weight = font.Bold
-												lbl.Font.Typeface = fontSegoe
-												return lbl.Layout(gtx)
-											}),
-											layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-											layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-												lbl := material.Body1(th, item.val2)
-												lbl.Color = colTextPrimary
-												lbl.Font.Weight = font.Bold
-												lbl.Font.Typeface = fontSegoe
-												return lbl.Layout(gtx)
-											}),
-										)
-									}
-									lbl := material.H6(th, item.val1)
-									lbl.Color = colTextPrimary
-									lbl.Font.Weight = font.Bold
-									lbl.Font.Typeface = fontSegoe
-									return lbl.Layout(gtx)
-								}),
-							)
-						}))
-					}
-					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
+					return renderMetricRow(gtx, row1)
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return renderMetricRow(gtx, row2)
 				}),
 			)
 		})
@@ -1234,86 +1370,103 @@ func renderHeroCard(st *guiState, gtx layout.Context, th *material.Theme, s Stat
 }
 
 func renderDCMatrixCard(gtx layout.Context, th *material.Theme, s Status) layout.Dimensions {
-	cities := map[string]string{
-		"1":   "Майами (США)",
-		"2":   "Амстердам (EU)",
-		"3":   "Майами (США)",
-		"4":   "Амстердам (EU)",
-		"5":   "Сингапур (Азия)",
-		"203": "Медиа CDN",
+	type dcEntry struct {
+		key   string
+		title string
+		city  string
+	}
+	rows := [][]dcEntry{
+		{
+			{key: "1", title: "DC1", city: "Майами"},
+			{key: "2", title: "DC2", city: "Амстердам"},
+			{key: "3", title: "DC3", city: "Майами"},
+		},
+		{
+			{key: "4", title: "DC4", city: "Амстердам"},
+			{key: "5", title: "DC5", city: "Сингапур"},
+			{key: "203", title: "CDN203", city: "Медиа"},
+		},
 	}
 
-	return fluentCard(gtx, colCardBg, colCardStroke, 12, func(gtx layout.Context) layout.Dimensions {
+	renderDCRow := func(gtx layout.Context, entries []dcEntry) layout.Dimensions {
+		children := make([]layout.FlexChild, 0, len(entries)*2)
+		for i, entry := range entries {
+			if i > 0 {
+				children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout))
+			}
+			e := entry
+			count := s.DC[e.key]
+			children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return fluentCard(gtx, colSubTileBg, color.NRGBA{}, 8, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12), Left: unit.Dp(14), Right: unit.Dp(14)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+								return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										lbl := material.Body1(th, e.title)
+										lbl.Color = colAccent
+										lbl.Font.Weight = font.SemiBold
+										lbl.Font.Typeface = fontSegoe
+										return lbl.Layout(gtx)
+									}),
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										lbl := material.Caption(th, e.city)
+										lbl.Color = colTextTertiary
+										lbl.Font.Typeface = fontSegoe
+										return lbl.Layout(gtx)
+									}),
+								)
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								valCol := colTextTertiary
+								if count > 0 {
+									valCol = colSuccess
+								}
+								lbl := material.H5(th, strconv.Itoa(count))
+								lbl.Color = valCol
+								lbl.Font.Weight = font.SemiBold
+								lbl.Font.Typeface = fontSegoe
+								return lbl.Layout(gtx)
+							}),
+						)
+					})
+				})
+			}))
+		}
+		return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, children...)
+	}
+
+	return fluentCard(gtx, colCardBg, color.NRGBA{}, 12, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(unit.Dp(18)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Body1(th, "Датацентры Telegram (DC Matrix)")
+					lbl := material.Body1(th, "Датацентры Telegram")
 					lbl.Color = colTextPrimary
 					lbl.Font.Weight = font.SemiBold
 					lbl.Font.Typeface = fontSegoe
 					return lbl.Layout(gtx)
 				}),
-				layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					dcKeys := []string{"1", "2", "3", "4", "5", "203"}
-					children := make([]layout.FlexChild, 0, len(dcKeys))
-
-					for _, dc := range dcKeys {
-						dcNum := dc
-						count := s.DC[dcNum]
-						city := cities[dcNum]
-						title := "DC" + dcNum
-						if dcNum == "203" {
-							title = "CDN203"
-						}
-
-						children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									lbl := material.H6(th, title)
-									lbl.Color = colAccent
-									lbl.Font.Weight = font.Bold
-									lbl.Font.Typeface = fontSegoe
-									return lbl.Layout(gtx)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									lbl := material.Caption(th, city)
-									lbl.Color = colTextTertiary
-									lbl.Font.Typeface = fontSegoe
-									return lbl.Layout(gtx)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									valCol := colTextTertiary
-									if count > 0 {
-										valCol = colSuccess
-									}
-									lbl := material.H4(th, strconv.Itoa(count))
-									lbl.Color = valCol
-									lbl.Font.Weight = font.Bold
-									lbl.Font.Typeface = fontSegoe
-									return lbl.Layout(gtx)
-								}),
-							)
-						}))
-					}
-					return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, children...)
+					return renderDCRow(gtx, rows[0])
 				}),
-				layout.Rigid(layout.Spacer{Height: unit.Dp(20)}.Layout),
-				// Summary bar
+				layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return renderDCRow(gtx, rows[1])
+				}),
+				layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderMetaChip(gtx, th, "Пул WSS", strconv.Itoa(s.PoolSize))
+							return renderMetaPair(gtx, th, "Пул WSS", strconv.Itoa(s.PoolSize))
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(20)}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderMetaChip(gtx, th, "Попадания в пул", strconv.FormatInt(s.PoolHits, 10))
+							return renderMetaPair(gtx, th, "Попадания", strconv.FormatInt(s.PoolHits, 10))
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(20)}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderMetaChip(gtx, th, "Сбои WSS", strconv.FormatInt(s.Fail, 10))
+							return renderMetaPair(gtx, th, "Сбои", strconv.FormatInt(s.Fail, 10))
 						}),
 					)
 				}),
@@ -1322,10 +1475,10 @@ func renderDCMatrixCard(gtx layout.Context, th *material.Theme, s Status) layout
 	})
 }
 
-func renderMetaChip(gtx layout.Context, th *material.Theme, label, val string) layout.Dimensions {
+func renderMetaPair(gtx layout.Context, th *material.Theme, label, val string) layout.Dimensions {
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Body2(th, label+": ")
+			lbl := material.Body2(th, label+" ")
 			lbl.Color = colTextTertiary
 			lbl.Font.Typeface = fontSegoe
 			return lbl.Layout(gtx)
@@ -1333,47 +1486,11 @@ func renderMetaChip(gtx layout.Context, th *material.Theme, label, val string) l
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			lbl := material.Body2(th, val)
 			lbl.Color = colTextPrimary
-			lbl.Font.Weight = font.Bold
+			lbl.Font.Weight = font.SemiBold
 			lbl.Font.Typeface = fontSegoe
 			return lbl.Layout(gtx)
 		}),
 	)
-}
-
-func renderServiceInfoCard(gtx layout.Context, th *material.Theme, s Status) layout.Dimensions {
-	return fluentCard(gtx, colCardBg, colCardStroke, 12, func(gtx layout.Context) layout.Dimensions {
-		return layout.UniformInset(unit.Dp(18)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body1(th, "Интерфейсы и Службы")
-							lbl.Color = colTextPrimary
-							lbl.Font.Weight = font.SemiBold
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-						layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							port := strconv.Itoa(s.Port)
-							if port == "0" {
-								port = "17841"
-							}
-							modeLabel := "прозрачный перехват WinDivert"
-							if !s.Redirector {
-								modeLabel = "WinDivert неактивен"
-							}
-							info := fmt.Sprintf("Локальный порт службы: %s (%s)", port, modeLabel)
-							lbl := material.Body2(th, info)
-							lbl.Color = colTextSecondary
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-					)
-				}),
-			)
-		})
-	})
 }
 
 // ============================================================================
@@ -1392,81 +1509,83 @@ func renderRoutingPage(st *guiState, gtx layout.Context, th *material.Theme) lay
 	}
 	st.mu.Unlock()
 
+	switchRows := []layout.Widget{
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swCFPriority, "Форсировать Cloudflare", "Приоритет WSS для всех DC Telegram")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swCFBalance, "Балансировка доменов", "Распределение подключений по пулу фронтов")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swDoH, "Защищённый DNS (Multi-DoH)", "Параллельные запросы через DoH-резолверы")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swH2Media, "HTTP/2 для медиа", "Мультиплексирование загрузки фото и видео")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swMediaQueue, "Очередь медиа", "Эксперимент. От 3 до 5 активных сессий, ожидание до 5 с")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swMediaDirectDNS, "Прямой WSS для медиа через DNS", "Эксперимент. DNS увидит имя узла Telegram")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swForceTestDC, "Тестовые датацентры", "Перехват Test DC для отладки")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swDC203, "Прямой TCP для CDN203", "Маршрут без WSS для кэша медиа")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderSettingsSwitchRow(gtx, th, &st.swZoneSNI, "Скрывать kws в SNI", "Корневой домен фронта в TLS SNI")
+		},
+	}
+
+	advancedRows := []layout.Widget{
+		func(gtx layout.Context) layout.Dimensions {
+			return renderTextInputRow(gtx, th, &st.edCustomDomain, "my-front.example.com", "Cloudflare-домен", "Свой SNI / Host для фронтинга")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderTextInputRow(gtx, th, &st.edCustomWorker, "edge.user.workers.dev", "Cloudflare Worker", "Свой шлюз для WSS-релея")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderTextInputRow(gtx, th, &st.edDCOverrides, "1:149.154.175.50, 2:149.154.167.220", "Ручные IP для DC", "Переопределение адресов датацентров")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderPoolSegmentedRow(st, gtx, th, currentPool)
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return renderTLSEvasionSegmentedRow(st, gtx, th, currentTLSEvasion)
+		},
+	}
+
 	return layout.Inset{Top: unit.Dp(20), Bottom: unit.Dp(20), Left: unit.Dp(24), Right: unit.Dp(24)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		items := []layout.Widget{
-			// Page Header
 			func(gtx layout.Context) layout.Dimensions {
-				return renderPageHeader(gtx, th, "Маршрутизация", "Конфигурация Cloudflare WSS, DNS и параметров сети", nil)
+				return renderPageHeader(gtx, th, "Маршруты", "Cloudflare WSS, DNS и обход DPI", nil)
 			},
-			// Section 1 Header
 			func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Body1(th, "Режим WebSocket & Cloudflare")
+				return layout.Inset{Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					lbl := material.Body2(th, "Транспорт и Cloudflare")
 					lbl.Color = colAccent
-					lbl.Font.Weight = font.Bold
+					lbl.Font.Weight = font.SemiBold
 					lbl.Font.Typeface = fontSegoe
 					return lbl.Layout(gtx)
 				})
 			},
-			// Toggles as SettingsCards
 			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsSwitchCard(gtx, th, &st.swCFPriority, "Форсировать Cloudflare (CF Priority)", "Приоритетная маршрутизация всех Telegram DC через WSS")
+				return renderGroupedCard(gtx, switchRows)
 			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
 			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsSwitchCard(gtx, th, &st.swCFBalance, "Балансировка доменов (CF Balance)", "Распределение подключений по пулу доступных доменов Cloudflare")
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsSwitchCard(gtx, th, &st.swDoH, "Защищенный DNS (Multi-DoH гонка)", "Параллельная резолвация доменов через Cloudflare, Google и Quad9")
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsSwitchCard(gtx, th, &st.swH2Media, "HTTP/2 ускорение медиа (CF H2)", "Мультиплексирование загрузки фото и видео через HTTP/2 соединения")
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsSwitchCard(gtx, th, &st.swForceTestDC, "Тестовые датацентры (Test DC)", "Перехват и перенаправление тестовых серверов Telegram (149.154.175.10)")
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsSwitchCard(gtx, th, &st.swDC203, "Прямой TCP-путь для CDN203", "Прямой маршрут без WSS для CDN-кэша медиафайлов")
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsSwitchCard(gtx, th, &st.swZoneSNI, "Скрывать префикс kws в SNI (Zone SNI)", "Использовать корневой домен фронта в TLS SNI (Host остаётся полным)")
-			},
-			// Section 2 Header
-			func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: unit.Dp(16), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Body1(th, "Тонкая настройка адресов и пула")
+				return layout.Inset{Top: unit.Dp(18), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					lbl := material.Body2(th, "Адреса, пул и обход DPI")
 					lbl.Color = colAccent
-					lbl.Font.Weight = font.Bold
+					lbl.Font.Weight = font.SemiBold
 					lbl.Font.Typeface = fontSegoe
 					return lbl.Layout(gtx)
 				})
 			},
-			// Inputs as SettingsCards
 			func(gtx layout.Context) layout.Dimensions {
-				return renderTextInputCard(gtx, th, &st.edCustomDomain, "например: my-worker.example.com", "Свой Cloudflare-домен (Фронтинг)", "Кастомный SNI / HTTP Host для обхода локальных блокировок")
+				return renderGroupedCard(gtx, advancedRows)
 			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderTextInputCard(gtx, th, &st.edCustomWorker, "например: my-worker.username.workers.dev", "Шлюз Cloudflare Worker", "Персональный воркер (cloudflare:sockets) для WSS релея")
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderTextInputCard(gtx, th, &st.edDCOverrides, "1:149.154.175.50, 2:149.154.167.220", "Ручные IP для DC (опционально)", "Прямое переопределение IP-адресов датацентров")
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderPoolSegmentedCard(st, gtx, th, currentPool)
-			},
-			func(gtx layout.Context) layout.Dimensions { return layout.Spacer{Height: unit.Dp(6)}.Layout(gtx) },
-			func(gtx layout.Context) layout.Dimensions {
-				return renderTLSEvasionSegmentedCard(st, gtx, th, currentTLSEvasion)
-			},
-			// Save Action Button
 			func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Top: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
@@ -1507,22 +1626,22 @@ func renderRoutingPage(st *guiState, gtx layout.Context, th *material.Theme) lay
 	})
 }
 
-func renderSettingsSwitchCard(gtx layout.Context, th *material.Theme, sw *widget.Bool, title, subtitle string) layout.Dimensions {
-	return renderSettingsCard(gtx, th, title, subtitle, func(gtx layout.Context) layout.Dimensions {
+func renderSettingsSwitchRow(gtx layout.Context, th *material.Theme, sw *widget.Bool, title, subtitle string) layout.Dimensions {
+	return renderSettingsRow(gtx, th, title, subtitle, func(gtx layout.Context) layout.Dimensions {
 		s := material.Switch(th, sw, "")
 		s.Color.Enabled = colAccent
-		s.Color.Disabled = colCardStroke
+		s.Color.Disabled = colControlStroke
 		s.Color.Track = colAccentContainer
 		return s.Layout(gtx)
 	})
 }
 
-func renderTextInputCard(gtx layout.Context, th *material.Theme, ed *widget.Editor, hint, title, subtitle string) layout.Dimensions {
-	return renderSettingsCard(gtx, th, title, subtitle, func(gtx layout.Context) layout.Dimensions {
+func renderTextInputRow(gtx layout.Context, th *material.Theme, ed *widget.Editor, hint, title, subtitle string) layout.Dimensions {
+	return renderSettingsRow(gtx, th, title, subtitle, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Dp(unit.Dp(260))
 		gtx.Constraints.Max.X = gtx.Dp(unit.Dp(260))
-		return fluentCard(gtx, colControlBg, colControlStroke, 4, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return fluentCard(gtx, colControlBg, colControlStroke, 6, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: unit.Dp(7), Bottom: unit.Dp(7), Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				editor := material.Editor(th, ed, hint)
 				editor.Color = colTextPrimary
 				editor.HintColor = colTextTertiary
@@ -1533,97 +1652,47 @@ func renderTextInputCard(gtx layout.Context, th *material.Theme, ed *widget.Edit
 	})
 }
 
-func renderPoolSegmentedCard(st *guiState, gtx layout.Context, th *material.Theme, currentPool int) layout.Dimensions {
-	return fluentCard(gtx, colCardBg, colCardStroke, 8, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12), Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body2(th, "Пул предпрогретых WSS-сокетов")
-							lbl.Color = colTextPrimary
-							lbl.Font.Weight = font.SemiBold
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-						layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Caption(th, "Фоновое поддержание открытых WebSocket для мгновенного отклика Telegram")
-							lbl.Color = colTextSecondary
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-					)
-				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(16)}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.poolBtn0, "0", currentPool == 0)
-						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.poolBtn1, "1", currentPool == 1)
-						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.poolBtn2, "2", currentPool == 2)
-						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.poolBtn4, "4", currentPool == 4)
-						}),
-					)
-				}),
-			)
-		})
+func renderPoolSegmentedRow(st *guiState, gtx layout.Context, th *material.Theme, currentPool int) layout.Dimensions {
+	return renderSettingsRow(gtx, th, "Пул WSS-сокетов", "Предпрогретые соединения на каждый DC", func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.poolBtn0, "0", currentPool == 0)
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.poolBtn1, "1", currentPool == 1)
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.poolBtn2, "2", currentPool == 2)
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.poolBtn4, "4", currentPool == 4)
+			}),
+		)
 	})
 }
 
-func renderTLSEvasionSegmentedCard(st *guiState, gtx layout.Context, th *material.Theme, mode string) layout.Dimensions {
-	return fluentCard(gtx, colCardBg, colCardStroke, 8, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12), Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body2(th, "Обход DPI (TLS ClientHello)")
-							lbl.Color = colTextPrimary
-							lbl.Font.Weight = font.SemiBold
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-						layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Caption(th, "Режим сегментации ClientHello и SNI (CircumVolve)")
-							lbl.Color = colTextSecondary
-							lbl.Font.Typeface = fontSegoe
-							return lbl.Layout(gtx)
-						}),
-					)
-				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(16)}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.tlsEvasionBtnAuto, "Авто", mode == tlsEvasionModeAuto)
-						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.tlsEvasionBtnSplit, "Split", mode == tlsEvasionModeSplit)
-						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.tlsEvasionBtnAggr, "Агресс.", mode == tlsEvasionModeAggressive)
-						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return renderPoolOption(gtx, th, &st.tlsEvasionBtnOff, "Выкл", mode == tlsEvasionModeOff)
-						}),
-					)
-				}),
-			)
-		})
+func renderTLSEvasionSegmentedRow(st *guiState, gtx layout.Context, th *material.Theme, mode string) layout.Dimensions {
+	return renderSettingsRow(gtx, th, "Обход DPI (TLS)", "Сегментация ClientHello и SNI", func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.tlsEvasionBtnAuto, "Авто", mode == tlsEvasionModeAuto)
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.tlsEvasionBtnSplit, "Split", mode == tlsEvasionModeSplit)
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.tlsEvasionBtnAggr, "Агресс.", mode == tlsEvasionModeAggressive)
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return renderPoolOption(gtx, th, &st.tlsEvasionBtnOff, "Выкл", mode == tlsEvasionModeOff)
+			}),
+		)
 	})
 }
 
@@ -1633,19 +1702,19 @@ func renderPoolOption(gtx layout.Context, th *material.Theme, btn *widget.Clicka
 	fg := colTextSecondary
 	if selected {
 		bg = colAccent
-		stroke = colAccent
+		stroke = color.NRGBA{}
 		fg = colOnAccent
 	} else if btn.Hovered() {
 		bg = colControlBgHover
 	}
 	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return fluentCard(gtx, bg, stroke, 4, func(gtx layout.Context) layout.Dimensions {
+		return fluentCard(gtx, bg, stroke, 6, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(14), Right: unit.Dp(14)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(th, label)
 				lbl.Color = fg
 				lbl.Font.Typeface = fontSegoe
 				if selected {
-					lbl.Font.Weight = font.Bold
+					lbl.Font.Weight = font.SemiBold
 				}
 				return lbl.Layout(gtx)
 			})
@@ -1657,28 +1726,42 @@ func renderPoolOption(gtx layout.Context, th *material.Theme, btn *widget.Clicka
 // TAB 3: Logs
 // ============================================================================
 
+func containsDCToken(lower string) bool {
+	for _, tok := range []string{"dc1", "dc2", "dc3", "dc4", "dc5", "dc203", "cdn203"} {
+		if strings.Contains(lower, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func classifyLogLineColor(line string) color.NRGBA {
+	lower := strings.ToLower(line)
+	if strings.Contains(lower, "error") || strings.Contains(lower, "failed") || strings.Contains(lower, "fatal") {
+		return colError
+	}
+	if strings.Contains(lower, "active") || strings.Contains(lower, "started") || strings.Contains(lower, "listening") {
+		return colSuccess
+	}
+	if strings.Contains(lower, "wss") || containsDCToken(lower) {
+		return colAccent
+	}
+	return colTextSecondary
+}
+
 func renderLogsPage(st *guiState, gtx layout.Context, th *material.Theme) layout.Dimensions {
 	st.mu.Lock()
 	logText := st.st.Log
 	if logText != st.cachedLogText || len(st.cachedLogLines) == 0 {
 		trimmed := strings.TrimRight(logText, "\r\n")
 		if trimmed == "" {
-			st.cachedLogLines = []guiLogLine{{text: "Журнал пуст (служба не записывала событий)", col: colTextSecondary}}
+			st.cachedLogLines = []guiLogLine{{text: "Журнал пуст", col: colTextSecondary}}
 			st.cachedLogCount = 0
 		} else {
 			rawLines := strings.Split(trimmed, "\n")
 			parsed := make([]guiLogLine, len(rawLines))
 			for i, line := range rawLines {
-				lineColor := colTextSecondary
-				lower := strings.ToLower(line)
-				if strings.Contains(lower, "error") || strings.Contains(lower, "failed") || strings.Contains(lower, "fatal") {
-					lineColor = colError
-				} else if strings.Contains(lower, "active") || strings.Contains(lower, "started") || strings.Contains(lower, "listening") {
-					lineColor = colSuccess
-				} else if strings.Contains(lower, "wss") || strings.Contains(lower, "dc") {
-					lineColor = colAccent
-				}
-				parsed[i] = guiLogLine{text: line, col: lineColor}
+				parsed[i] = guiLogLine{text: line, col: classifyLogLineColor(line)}
 			}
 			st.cachedLogLines = parsed
 			st.cachedLogCount = len(rawLines)
@@ -1691,16 +1774,14 @@ func renderLogsPage(st *guiState, gtx layout.Context, th *material.Theme) layout
 
 	return layout.Inset{Top: unit.Dp(20), Bottom: unit.Dp(20), Left: unit.Dp(24), Right: unit.Dp(24)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			// Header
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return renderPageHeader(gtx, th, "Журнал событий", fmt.Sprintf("События службы и WinDivert в реальном времени (%d строк)", lineCount), func(gtx layout.Context) layout.Dimensions {
-					return renderDangerButton(gtx, th, &st.clearLogsBtn, "Очистить журнал")
+				return renderPageHeader(gtx, th, "Журналы", fmt.Sprintf("События службы · %d строк", lineCount), func(gtx layout.Context) layout.Dimensions {
+					return renderDangerButton(gtx, th, &st.clearLogsBtn, "Очистить")
 				})
 			}),
-			// Terminal View
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return fluentCard(gtx, colTerminalBg, colDivider, 8, func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(12)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return fluentCard(gtx, colTerminalBg, color.NRGBA{}, 12, func(gtx layout.Context) layout.Dimensions {
+					return layout.UniformInset(unit.Dp(14)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return st.logsList.Layout(gtx, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
 							entry := lines[i]
 							return layout.Inset{Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1718,16 +1799,45 @@ func renderLogsPage(st *guiState, gtx layout.Context, th *material.Theme) layout
 }
 
 func formatBytes(b int64) string {
-	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d Б", b)
+	if b <= 0 {
+		return "0 Б"
 	}
-	div, exp := int64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
+	trim := func(s string) string {
+		if idx := strings.IndexByte(s, '.'); idx >= 0 {
+			s = strings.TrimRight(s, "0")
+			s = strings.TrimRight(s, ".")
+		}
+		return s
 	}
-	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+	v := float64(b)
+	switch {
+	case b >= 1_000_000_000_000:
+		if b >= 10_000_000_000_000 {
+			return trim(fmt.Sprintf("%.1f", v/1e12)) + " ТБ"
+		}
+		return trim(fmt.Sprintf("%.2f", v/1e12)) + " ТБ"
+	case b >= 1_000_000_000:
+		if b >= 10_000_000_000 {
+			return trim(fmt.Sprintf("%.1f", v/1e9)) + " ГБ"
+		}
+		return trim(fmt.Sprintf("%.2f", v/1e9)) + " ГБ"
+	case b >= 1_000_000:
+		switch {
+		case b >= 100_000_000:
+			return fmt.Sprintf("%.0f МБ", v/1e6)
+		case b >= 10_000_000:
+			return trim(fmt.Sprintf("%.1f", v/1e6)) + " МБ"
+		default:
+			return trim(fmt.Sprintf("%.2f", v/1e6)) + " МБ"
+		}
+	case b >= 1_000:
+		if b >= 100_000 {
+			return fmt.Sprintf("%.0f КБ", v/1e3)
+		}
+		return trim(fmt.Sprintf("%.1f", v/1e3)) + " КБ"
+	default:
+		return strconv.FormatInt(b, 10) + " Б"
+	}
 }
 
 func formatUptime(sec int64) string {
