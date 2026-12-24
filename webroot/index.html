@@ -116,7 +116,7 @@
 
     <!-- DC Matrix Grid (DC1-DC5 + CDN203) -->
     <div class="card">
-      <h2 class="subhead">Датацентры Telegram (DC Matrix)</h2>
+      <h2 class="subhead">Датацентры Telegram</h2>
       <div class="dc-grid" id="dcGrid"></div>
       <div class="meta-row">
         <span>Активно: <strong id="meta-active">0</strong></span>
@@ -151,7 +151,7 @@
       <div class="m3e-progress" id="diag-progress" role="progressbar" aria-label="Выполняется диагностика"><div class="m3e-wave"></div></div>
       <div id="diagnosticsList" class="list">
         <div class="list-item diag-item">
-          <span class="li-text">Нажмите «Запустить» для экспресс-проверки сервиса и сети</span>
+          <span class="li-text">Проверьте службу и сеть</span>
         </div>
       </div>
     </div>
@@ -186,7 +186,7 @@
 
       <!-- Network Latency Diagnostic -->
       <div class="card compact-pad rtt-card">
-        <h2 class="subhead subhead-tight">Сеть и задержка (RTT)</h2>
+        <h2 class="subhead subhead-tight">Задержка сети</h2>
         <div class="rtt-actions">
           <button type="button" class="btn tonal with-icon state" id="btnNetRenew" title="Сменить IP сотовой вышки">
             <svg class="icon s18" aria-hidden="true"><use href="#i-swap"/></svg>
@@ -199,7 +199,7 @@
         </div>
         <div class="m3e-progress" id="rtt-progress" role="progressbar" aria-label="Замер задержки сети"><div class="m3e-wave"></div></div>
         <div id="latencyResults" class="latency-list">
-          <div class="latency-empty">Нажмите «Замер RTT» для проверки пинга или «Сменить IP» для ротации сотового адреса</div>
+          <div class="latency-empty">Замерьте пинг или смените IP</div>
         </div>
       </div>
 
@@ -209,7 +209,7 @@
         <label class="list-item clickable state">
           <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-tune"/></svg></span>
           <span class="li-text">
-            <span class="li-primary">Форсировать Cloudflare (CF Priority)</span>
+            <span class="li-primary">Форсировать Cloudflare</span>
           </span>
           <span class="li-trail">
             <input type="checkbox" class="switch" role="switch" id="swCFPriority" aria-label="Форсировать Cloudflare">
@@ -220,7 +220,7 @@
         <label class="list-item clickable state">
           <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-globe"/></svg></span>
           <span class="li-text">
-            <span class="li-primary">Балансировка доменов (CF Balance)</span>
+            <span class="li-primary">Балансировка доменов</span>
           </span>
           <span class="li-trail">
             <input type="checkbox" class="switch" role="switch" id="swCFBalance" aria-label="Балансировка доменов">
@@ -231,7 +231,7 @@
         <label class="list-item clickable state">
           <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-status"/></svg></span>
           <span class="li-text">
-            <span class="li-primary">Защищённый DNS (Multi-DoH гонка)</span>
+            <span class="li-primary">Защищённый DNS (Multi-DoH)</span>
           </span>
           <span class="li-trail">
             <input type="checkbox" class="switch" role="switch" id="swDoH" aria-label="Защищённый DNS">
@@ -242,63 +242,75 @@
         <label class="list-item clickable state">
           <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-motion"/></svg></span>
           <span class="li-text">
-            <span class="li-primary">HTTP/2 ускорение медиа (CF H2)</span>
+            <span class="li-primary">HTTP/2 для медиа</span>
           </span>
           <span class="li-trail">
-            <input type="checkbox" class="switch" role="switch" id="swH2Media" aria-label="HTTP/2 ускорение медиа">
-          </span>
-        </label>
-
-        <label class="list-item two-line clickable state">
-          <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-motion"/></svg></span>
-          <span class="li-text">
-            <span class="li-primary">Очередь медиа</span>
-            <span class="li-secondary">Эксперимент. От 3 до 5 одновременных медиасессий, ожидание до 5 секунд. Чаты без ограничений.</span>
-          </span>
-          <span class="li-trail"><input type="checkbox" class="switch" role="switch" id="swMediaQueue" aria-label="Очередь медиа"></span>
-        </label>
-        <label class="list-item two-line clickable state">
-          <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-science"/></svg></span>
-          <span class="li-text">
-            <span class="li-primary">Прямой WSS для медиа через DNS</span>
-            <span class="li-secondary">Эксперимент. Одна дополнительная сессия на DC. DNS-резолвер увидит имя узла Telegram.</span>
-          </span>
-          <span class="li-trail"><input type="checkbox" class="switch" role="switch" id="swMediaDirectDNS" aria-label="Прямой WSS через DNS"></span>
-        </label>
-
-        <!-- Telegram Test DC -->
-        <label class="list-item clickable state">
-          <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-science"/></svg></span>
-          <span class="li-text">
-            <span class="li-primary">Тестовые датацентры (Test DC)</span>
-          </span>
-          <span class="li-trail">
-            <input type="checkbox" class="switch" role="switch" id="swForceTestDC" aria-label="Тестовые датацентры">
-          </span>
-        </label>
-
-        <!-- CDN203 Direct TCP -->
-        <label class="list-item clickable state">
-          <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-hub"/></svg></span>
-          <span class="li-text">
-            <span class="li-primary">Прямой TCP-путь для CDN203</span>
-          </span>
-          <span class="li-trail">
-            <input type="checkbox" class="switch" role="switch" id="swDC203" aria-label="Прямой TCP-путь для CDN203" checked>
-          </span>
-        </label>
-
-        <!-- Zone-Apex Front SNI -->
-        <label class="list-item clickable state">
-          <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-shield"/></svg></span>
-          <span class="li-text">
-            <span class="li-primary">Скрывать префикс kws в SNI (Zone SNI)</span>
-          </span>
-          <span class="li-trail">
-            <input type="checkbox" class="switch" role="switch" id="swZoneSNI" aria-label="Скрывать префикс kws в SNI" checked>
+            <input type="checkbox" class="switch" role="switch" id="swH2Media" aria-label="HTTP/2 для медиа">
           </span>
         </label>
       </div>
+
+      <details class="m3-expander">
+        <summary class="m3-expander-summary state">
+          <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-science"/></svg></span>
+          <span class="li-text">
+            <span class="li-primary">Дополнительно и эксперименты</span>
+            <span class="li-secondary">Очередь медиа, Test DC, CDN203 и SNI</span>
+          </span>
+          <span class="li-trail exp-chevron"><svg class="icon s20" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
+        </summary>
+        <div class="list m3-expander-body">
+          <label class="list-item two-line clickable state">
+            <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-motion"/></svg></span>
+            <span class="li-text">
+              <span class="li-primary">Очередь медиа</span>
+              <span class="li-secondary">Эксперимент. От 3 до 5 одновременных медиасессий, ожидание до 5 секунд. Чаты без ограничений.</span>
+            </span>
+            <span class="li-trail"><input type="checkbox" class="switch" role="switch" id="swMediaQueue" aria-label="Очередь медиа"></span>
+          </label>
+          <label class="list-item two-line clickable state">
+            <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-science"/></svg></span>
+            <span class="li-text">
+              <span class="li-primary">Прямой WSS для медиа через DNS</span>
+              <span class="li-secondary">Эксперимент. Одна дополнительная сессия на DC. DNS-резолвер увидит имя узла Telegram.</span>
+            </span>
+            <span class="li-trail"><input type="checkbox" class="switch" role="switch" id="swMediaDirectDNS" aria-label="Прямой WSS через DNS"></span>
+          </label>
+
+          <!-- Telegram Test DC -->
+          <label class="list-item clickable state">
+            <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-science"/></svg></span>
+            <span class="li-text">
+              <span class="li-primary">Тестовые датацентры</span>
+            </span>
+            <span class="li-trail">
+              <input type="checkbox" class="switch" role="switch" id="swForceTestDC" aria-label="Тестовые датацентры">
+            </span>
+          </label>
+
+          <!-- CDN203 Direct TCP -->
+          <label class="list-item clickable state">
+            <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-hub"/></svg></span>
+            <span class="li-text">
+              <span class="li-primary">Прямой TCP-путь для CDN203</span>
+            </span>
+            <span class="li-trail">
+              <input type="checkbox" class="switch" role="switch" id="swDC203" aria-label="Прямой TCP-путь для CDN203" checked>
+            </span>
+          </label>
+
+          <!-- Zone-Apex Front SNI -->
+          <label class="list-item clickable state">
+            <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-shield"/></svg></span>
+            <span class="li-text">
+              <span class="li-primary">Скрывать kws в SNI</span>
+            </span>
+            <span class="li-trail">
+              <input type="checkbox" class="switch" role="switch" id="swZoneSNI" aria-label="Скрывать kws в SNI" checked>
+            </span>
+          </label>
+        </div>
+      </details>
     </div>
 
     <div class="stack">
@@ -306,7 +318,7 @@
       <div class="group">
         <!-- Custom CF Domain (M3 Outlined TextField with persistent label) -->
         <div class="field">
-          <label class="field-label" for="inputCustomDomain">Свой Cloudflare-домен (Фронтинг)</label>
+          <label class="field-label" for="inputCustomDomain">Свой Cloudflare-домен</label>
           <div class="field-box">
             <svg aria-hidden="true" class="icon s20"><use href="#i-globe"/></svg>
             <input type="text" id="inputCustomDomain" placeholder="Например: cf-front.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="probeResultDomain" onkeydown="if(event.key==='Enter')$('saveConfigBtn').click()">
@@ -319,7 +331,7 @@
 
         <!-- Custom CF Worker -->
         <div class="field">
-          <label class="field-label" for="inputCustomWorker">Шлюз Cloudflare Worker (cloudflare:sockets)</label>
+          <label class="field-label" for="inputCustomWorker">Шлюз Cloudflare Worker</label>
           <div class="field-box">
             <svg aria-hidden="true" class="icon s20"><use href="#i-cloud"/></svg>
             <input type="text" id="inputCustomWorker" placeholder="Например: edge.example.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="probeResultWorker" onkeydown="if(event.key==='Enter')$('saveConfigBtn').click()">
@@ -332,7 +344,7 @@
 
         <!-- DC IP Overrides -->
         <div class="field">
-          <label class="field-label" for="inputDCOverrides">Ручные IP для DC (опционально)</label>
+          <label class="field-label" for="inputDCOverrides">Ручные IP для DC</label>
           <div class="field-box">
             <svg aria-hidden="true" class="icon s20"><use href="#i-dns"/></svg>
             <input type="text" id="inputDCOverrides" placeholder="Формат: 2:104.16.1.1, 4:104.16.2.2" autocomplete="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter')$('saveConfigBtn').click()">
@@ -441,7 +453,7 @@
           <span>Очистить</span>
         </button>
       </div>
-      <pre class="log-view" id="logView" tabindex="0" aria-label="Содержимое журнала">Loading logs…</pre>
+      <pre class="log-view" id="logView" tabindex="0" aria-label="Содержимое журнала">Загрузка журнала…</pre>
       <div class="log-suppressed" id="log-suppressed" hidden></div>
     </div>
   </section>
@@ -472,7 +484,7 @@
       </div>
 
       <div id="settings-stealth-group" class="stack" hidden>
-        <h2 class="subhead">Скрытие и безопасность (Android)</h2>
+        <h2 class="subhead">Скрытие модуля</h2>
         <div class="list">
           <div class="list-item two-line clickable state" role="button" tabindex="0" onclick="openStealthSheet()">
             <span class="li-icon"><svg class="icon s20" aria-hidden="true"><use href="#i-shield"/></svg></span>
@@ -596,7 +608,7 @@
   <button type="button" class="sheet-drag" aria-label="Закрыть"><span class="handle"></span></button>
 
   <div class="row-between">
-    <div class="sheet-title" id="stealth-sheet-title" tabindex="-1">Режим скрытия (Bindhosts)</div>
+    <div class="sheet-title" id="stealth-sheet-title" tabindex="-1">Режим скрытия</div>
     <button type="button" class="icon-btn state" onclick="closeStealthSheet()" aria-label="Закрыть">
       <svg class="icon s20" aria-hidden="true"><use href="#i-close"/></svg>
     </button>
@@ -625,11 +637,18 @@
     </button>
   </div>
 
-  <h2 class="subhead plain">Матрица режимов Bindhosts</h2>
-  <div class="stealth-modes-ref" id="stealth-modes-ref"></div>
+  <details class="m3-expander">
+    <summary class="m3-expander-summary state">
+      <span class="li-text">
+        <span class="li-primary">Справка по режимам</span>
+      </span>
+      <span class="li-trail exp-chevron"><svg class="icon s20" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
+    </summary>
+    <div class="stealth-modes-ref m3-expander-body" id="stealth-modes-ref"></div>
+  </details>
 
   <p class="helper helper-sheet" id="stealth-helper-note">
-    Правила SuSFS действуют на уровне ядра до перезагрузки; флаг Stealth также замораживает динамический статус в module.prop и помечает пути как u:object_r:system_file:s0.
+    Правила SuSFS действуют в ядре до перезагрузки; Stealth также замораживает статус в module.prop.
   </p>
 </div>
 
