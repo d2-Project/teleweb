@@ -165,7 +165,7 @@ async function applyRoutingPreset(name, cfg) {
   busy = true;
   try {
     state = await api("setConfig", cfg);
-    toast("Профиль «" + name + "» применён!");
+    toast("Профиль «" + name + "» применён");
     if ($("swCFPriority")) $("swCFPriority").checked = !!cfg.cfPriority;
     if ($("swCFBalance")) $("swCFBalance").checked = !!cfg.cfBalance;
     if ($("swDoH")) $("swDoH").checked = !!cfg.dohEnabled;

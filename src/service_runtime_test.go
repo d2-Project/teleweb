@@ -94,6 +94,63 @@ func TestIsLocalAddrInUse(t *testing.T) {
 	}
 }
 
+func TestListenErrorDiagnosticsAndWaitForListener(t *testing.T) {
+	oldBase := getBaseDir()
+	setBaseDir(t.TempDir())
+	t.Cleanup(func() { setBaseDir(oldBase) })
+
+	clearListenError()
+	if got := readListenError(); got != nil {
+		t.Fatalf("expected nil before recording error, got %+v", got)
+	}
+
+	// Foreign process occupies the port (no live TeleWEB pidfile).
+	info := recordListenError(defaultPort, errors.New("bind: Only one usage of each socket address (WSAEADDRINUSE 10048)"))
+	if !info.Conflict || info.OwnInstance {
+		t.Fatalf("unexpected info for foreign conflict: %+v", info)
+	}
+	msg := formatListenErrorMessage(info)
+	if !strings.Contains(msg, "17841") || !strings.Contains(msg, "другим приложением") {
+		t.Fatalf("unexpected foreign conflict message: %q", msg)
+	}
+	loaded := readListenError()
+	if loaded == nil || !loaded.Conflict || loaded.Port != defaultPort {
+		t.Fatalf("readListenError() = %+v, want conflict on %d", loaded, defaultPort)
+	}
+
+	// statusWithOptions must surface PortError when daemon is not running.
+	st := statusWithOptions(true, true)
+	if st.Running || st.PortError != msg {
+		t.Fatalf("statusWithOptions().PortError = %q (running=%t), want %q", st.PortError, st.Running, msg)
+	}
+
+	// waitForListenerOrError must fail immediately on listen_error.json even if
+	// the foreign process accepts TCP connections on defaultPort.
+	err := waitForListenerOrError(5*time.Second, func() bool { return true }, func() bool { return false })
+	if err == nil || !strings.Contains(err.Error(), "другим приложением") {
+		t.Fatalf("waitForListenerOrError() = %v, want immediate foreign conflict error", err)
+	}
+
+	// Without listen_error.json, a responsive listener with no live TeleWEB PID
+	// must NOT be mistaken for a healthy TeleWEB daemon.
+	clearListenError()
+	err = waitForListenerOrError(120*time.Millisecond, func() bool { return true }, func() bool { return false })
+	if err == nil || !strings.Contains(err.Error(), "процесс TeleWEB не запустился") {
+		t.Fatalf("waitForListenerOrError() without pid = %v, want foreign listener warning", err)
+	}
+
+	// Healthy startup succeeds when both listener and TeleWEB PID are alive.
+	if err := waitForListenerOrError(200*time.Millisecond, func() bool { return true }, func() bool { return true }); err != nil {
+		t.Fatalf("expected healthy listener to succeed, got %v", err)
+	}
+
+	// Own-instance conflict message formatting.
+	ownMsg := formatListenErrorMessage(listenErrorInfo{Port: defaultPort, Conflict: true, OwnInstance: true, ExistingPID: 4242})
+	if !strings.Contains(ownMsg, "TeleWEB") || !strings.Contains(ownMsg, "4242") {
+		t.Fatalf("unexpected own-instance message: %q", ownMsg)
+	}
+}
+
 func TestIsPidAlive(t *testing.T) {
 	if !isPidAlive(os.Getpid()) {
 		t.Fatal("own process must be reported alive")

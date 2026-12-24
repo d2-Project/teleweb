@@ -142,20 +142,20 @@ function renderStealthSheet() {
     {
       id: "auto",
       title: "Авто (рекомендуется)",
-      badge: `Авто → Режим ${st.detectedModeCode}`,
+      badge: `Режим ${st.detectedModeCode}`,
       desc: "Включает Stealth и SuSFS автоматически при наличии ядра SuSFS"
     },
     {
       id: "on",
       title: "Принудительный Stealth",
-      badge: "stealth",
-      desc: "Замораживает module.prop, включает SELinux system_file и правила SuSFS"
+      badge: "",
+      desc: "Замораживает module.prop, включает SELinux-метки и правила SuSFS"
     },
     {
       id: "off",
       title: "Отключить скрытие",
-      badge: "no_stealth",
-      desc: "Принудительно отключает Stealth и показывает статус в module.prop"
+      badge: "",
+      desc: "Отключает Stealth и показывает статус в module.prop"
     }
   ];
 
@@ -170,7 +170,7 @@ function renderStealthSheet() {
           <span class="li-primary">${esc(p.title)}</span>
           <span class="li-secondary">${esc(p.desc)}</span>
         </span>
-        <span class="mode-badge">${esc(p.badge)}</span>
+        ${p.badge ? `<span class="mode-badge">${esc(p.badge)}</span>` : ""}
       </button>
     `;
   }).join("");
@@ -178,11 +178,11 @@ function renderStealthSheet() {
   refEl.innerHTML = BINDHOSTS_MODES.map((m) => {
     const isCurrent = st.modeCode === m.code;
     const isDetected = st.detectedModeCode === m.code && st.override === "off";
-    const tag = isCurrent ? "АКТИВЕН" : (isDetected ? "ДОСТУПЕН" : "");
+    const tag = isCurrent ? "Активен" : (isDetected ? "Доступен" : "");
     return `
       <div class="stealth-ref-row ${isCurrent ? "current" : ""}">
         <div class="stealth-ref-main">
-          <strong>Режим ${m.code}</strong> · <code>${esc(m.name)}</code>
+          <strong>Режим ${m.code}</strong> · <span class="stealth-ref-name">${esc(m.name)}</span>
           <div class="stealth-ref-desc">${esc(m.desc)}</div>
         </div>
         ${tag ? `<span class="mode-badge">${tag}</span>` : ""}

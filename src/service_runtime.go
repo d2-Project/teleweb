@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -31,10 +32,68 @@ func pidAlive() bool {
 	return verifyTGWSProcessImage(p)
 }
 
+const listenErrorFile = "listen_error.json"
+
+type listenErrorInfo struct {
+	Port        int    `json:"port"`
+	Conflict    bool   `json:"conflict"`
+	ExistingPID int    `json:"existingPid,omitempty"`
+	OwnInstance bool   `json:"ownInstance,omitempty"`
+	Error       string `json:"error"`
+	Time        int64  `json:"time"`
+}
+
+func formatListenErrorMessage(info listenErrorInfo) string {
+	if info.Conflict {
+		if info.OwnInstance && info.ExistingPID > 1 {
+			return fmt.Sprintf("Порт %d уже занят другим процессом TeleWEB (PID %d)", info.Port, info.ExistingPID)
+		}
+		return fmt.Sprintf("Порт %d уже занят другим приложением (не TeleWEB)", info.Port)
+	}
+	return fmt.Sprintf("Не удалось открыть порт %d: %s", info.Port, info.Error)
+}
+
+func clearListenError() {
+	_ = os.Remove(path(listenErrorFile))
+}
+
+func readListenError() *listenErrorInfo {
+	b, err := os.ReadFile(path(listenErrorFile))
+	if err != nil {
+		return nil
+	}
+	var info listenErrorInfo
+	if json.Unmarshal(b, &info) != nil || info.Port <= 0 || info.Error == "" {
+		return nil
+	}
+	return &info
+}
+
+func recordListenError(port int, listenErr error) listenErrorInfo {
+	info := listenErrorInfo{
+		Port:     port,
+		Conflict: isLocalAddrInUse(listenErr),
+		Error:    listenErr.Error(),
+		Time:     time.Now().Unix(),
+	}
+	if info.Conflict {
+		existing := readPIDFile("tgws.pid")
+		if existing > 1 && existing != os.Getpid() && isPidAlive(existing) && processHasArg(existing, "serve") {
+			info.ExistingPID = existing
+			info.OwnInstance = true
+		}
+	}
+	if b, err := json.Marshal(info); err == nil {
+		_ = writeFileAtomicNoSync(path(listenErrorFile), b, 0600)
+	}
+	return info
+}
+
 func ensureServerUnlocked() error {
 	if pidAlive() {
 		return nil
 	}
+	clearListenError()
 	self, e := os.Executable()
 	if e != nil {
 		return e
@@ -436,6 +495,30 @@ func waitForListener(timeout time.Duration) bool {
 	return true
 }
 
+func waitForListenerOrError(timeout time.Duration, checkListening, checkAlive func() bool) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		if info := readListenError(); info != nil {
+			return fmt.Errorf("%s", formatListenErrorMessage(*info))
+		}
+		listening := checkListening()
+		alive := checkAlive()
+		if listening && alive {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			if info := readListenError(); info != nil {
+				return fmt.Errorf("%s", formatListenErrorMessage(*info))
+			}
+			if listening && !alive {
+				return fmt.Errorf("Порт %d отвечает, но процесс TeleWEB не запустился (возможно, порт занят другим приложением)", defaultPort)
+			}
+			return fmt.Errorf("tgws failed to listen on port %d", defaultPort)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // startRuntime is the single startup contract used by every entry point:
 // bring the listener up, wait for it, install redirect rules, protect the
 // target apps and start the watchdog. Rules are never installed before the
@@ -446,9 +529,9 @@ func startRuntimeUnlocked(timeout time.Duration, retries int) error {
 	if err := ensureServerUnlocked(); err != nil {
 		return err
 	}
-	if !waitForListener(timeout) {
+	if err := waitForListenerOrError(timeout, serverListening, pidAlive); err != nil {
 		stopServerUnlocked()
-		return fmt.Errorf("tgws failed to listen on port %d", defaultPort)
+		return err
 	}
 	var lastErr error
 	for attempt := 1; attempt <= retries; attempt++ {

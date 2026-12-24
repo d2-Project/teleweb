@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"gioui.org/font"
@@ -47,7 +48,16 @@ func renderStatusPage(st *guiState, gtx layout.Context, th *material.Theme, pal 
 				return renderElevationInfoBar(st, gtx, th, pal)
 			},
 			func(gtx layout.Context) layout.Dimensions {
+				if s.Running || s.PortError == "" {
+					return layout.Dimensions{}
+				}
+				return renderMessageBanner(gtx, th, pal, "Ошибка: "+s.PortError)
+			},
+			func(gtx layout.Context) layout.Dimensions {
 				if actionMsg == "" || time.Since(actionAt) >= 6*time.Second {
+					return layout.Dimensions{}
+				}
+				if !s.Running && s.PortError != "" && strings.Contains(actionMsg, s.PortError) {
 					return layout.Dimensions{}
 				}
 				return renderMessageBanner(gtx, th, pal, actionMsg)

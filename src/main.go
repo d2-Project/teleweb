@@ -166,6 +166,7 @@ type Status struct {
 	ZoneSNI           bool           `json:"zoneSni"`
 	TLSEvasion        string         `json:"tlsEvasion"`
 	Redirector        bool           `json:"redirector"`
+	PortError         string         `json:"portError,omitempty"`
 	IsAndroid         bool           `json:"isAndroid"`
 	Stealth           *StealthStatus `json:"stealth,omitempty"`
 }
@@ -466,6 +467,9 @@ func statusWithOptions(omitApps, omitLog bool) Status {
 				s.Redirector = file.Redirector
 			} else {
 				s.Redirector = false
+				if info := readListenError(); info != nil {
+					s.PortError = formatListenErrorMessage(*info)
+				}
 			}
 			s.Fail = file.Fail
 			s.NonMTProto = file.NonMTProto
@@ -498,6 +502,9 @@ func statusWithOptions(omitApps, omitLog bool) Status {
 	s.Running = running
 	if !running {
 		s.Redirector = false
+		if info := readListenError(); info != nil {
+			s.PortError = formatListenErrorMessage(*info)
+		}
 	}
 	s.DC = map[string]int{}
 	return s
@@ -1046,13 +1053,11 @@ func serveOnPort(port int) {
 	}
 	ln, e := net.Listen("tcp4", fmt.Sprintf("%s:%d", listenHost4, port))
 	if e != nil {
-		logf("failed to open local port %d: %v", port, e)
-		if pidBytes, err := os.ReadFile(path("tgws.pid")); err == nil {
-			pidStr := strings.TrimSpace(string(pidBytes))
-			logf("port %d occupied: existing tgws.pid=%s, my pid=%d", port, pidStr, os.Getpid())
-		}
+		info := recordListenError(port, e)
+		logf("failed to open local port %d: %v (%s)", port, e, formatListenErrorMessage(info))
 		return
 	}
+	clearListenError()
 	defer ln.Close()
 
 	startSignalLogger()
@@ -1109,6 +1114,8 @@ func serveOnPort(port int) {
 		registerShutdownHook(func() { _ = ln6.Close() })
 		go acceptClients(ln6, "tcp6")
 		logf("local proxy listening on %s:%d; IPv6 ready", listenHost6, port)
+	} else if isLocalAddrInUse(e6) {
+		logf("port %d IPv6 occupied: %v", port, e6)
 	}
 	go selfDialJanitor(workerCtx)
 	if redirectorSupported() {
