@@ -398,6 +398,10 @@ func TestGuiStatusEqualDetectsMediaFlags(t *testing.T) {
 	if guiStatusEqual(base, withDirectDNS) {
 		t.Fatal("MediaDirectDNS change was not detected")
 	}
+	withPortErr := Status{PoolSize: 2, PortError: "Порт 17841 занят", DC: map[string]int{"2": 1}}
+	if guiStatusEqual(base, withPortErr) {
+		t.Fatal("PortError change was not detected")
+	}
 }
 
 func TestDecodeAppIconPNG(t *testing.T) {

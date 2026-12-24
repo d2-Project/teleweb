@@ -414,7 +414,7 @@ func guiPollLoop(w *app.Window, st *guiState, stop chan struct{}) {
 }
 
 func guiStatusEqual(a, b Status) bool {
-	if a.Enabled != b.Enabled || a.Running != b.Running || a.Redirector != b.Redirector ||
+	if a.Enabled != b.Enabled || a.Running != b.Running || a.Redirector != b.Redirector || a.PortError != b.PortError ||
 		a.Active != b.Active || a.WS != b.WS || a.Fail != b.Fail || a.NonMTProto != b.NonMTProto ||
 		a.Uptime != b.Uptime || a.MemNowBytes != b.MemNowBytes || a.MemPeakBytes != b.MemPeakBytes ||
 		a.TrafficUpBytes != b.TrafficUpBytes || a.TrafficDownBytes != b.TrafficDownBytes ||
