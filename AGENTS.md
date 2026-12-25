@@ -267,4 +267,5 @@ The GitHub Actions `release.yml` workflow automatically builds all platforms, ch
 | `upstream_valnesfjord`| `valnesfjord/tg-ws-proxy-rs` | Rust reference; connection pooling and memory safety patterns. |
 | `upstream_mirrly` | `joycecurcirt539-dot/Mirrly-TG-Proxy` | Rust engine reference; scope-isolated rate limiting and PoP telemetry. |
 | `upstream_pvtarget` | `pvtarget-glitch/tg-ws-proxy-android` | Active Android APK fork of `amurcanov/tg-ws-proxy-android`; reference for `ChatResponseWatch`, background dial quota, chat/media isolation, and `MsgSplitter` experiments. |
+| `upstream_freetg` | `br1ckzzz/freetg` | Python desktop MTProto/WSS proxy (`--no-tags`); reference for Windows `WM_ENDSESSION` cleanup, 3-state local offline classification, log redaction, and optional CF port-80/error-guide UX. |
 | `upstream_regstar` | `Regstar2/tg-ws-proxy-android` | **Completely separate legacy codebase** with v1.11.x tags. Do NOT cherry-pick from it or confuse its tags with TeleWEB releases. |

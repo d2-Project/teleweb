@@ -686,6 +686,25 @@ func TestShouldPenalizeRoute(t *testing.T) {
 		t.Fatal("network is down string error must not penalize route")
 	}
 
+	for _, code := range []syscall.Errno{10050, 10051, 10065, 11002} {
+		if !isLocalNetworkDownErrno("windows", code) {
+			t.Fatalf("windows errno %d must be classified as local network down", code)
+		}
+		if isLocalNetworkDownErrno("linux", code) {
+			t.Fatalf("windows-only errno %d must not match on linux", code)
+		}
+	}
+
+	tempDNS := &net.DNSError{Err: "server misbehaving", Name: "kws2.example.invalid", IsTemporary: true}
+	if shouldPenalizeRoute(context.Background(), tempDNS) {
+		t.Fatal("temporary DNS error must not penalize route")
+	}
+
+	nxDomain := &net.DNSError{Err: "no such host", Name: "dead-front.example.invalid", IsNotFound: true}
+	if !shouldPenalizeRoute(context.Background(), nxDomain) {
+		t.Fatal("permanent NXDOMAIN must still penalize dead front")
+	}
+
 	remoteErr := errors.New("HTTP 429: too many requests")
 	if !shouldPenalizeRoute(context.Background(), remoteErr) {
 		t.Fatal("normal remote errors must still penalize route")
