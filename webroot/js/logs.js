@@ -106,16 +106,22 @@ async function exportLogs() {
     }
   }
 
+  let url = "";
+  let a = null;
+  let scheduled = false;
   try {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
+    url = URL.createObjectURL(blob);
+    a = document.createElement("a");
     a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
+    scheduled = true;
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 2000);
     toast("Файл скачан");
   } catch (_) {
+    if (a) a.remove();
+    if (url && !scheduled) URL.revokeObjectURL(url);
     toast("Ошибка экспорта");
   }
 }
