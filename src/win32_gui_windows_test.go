@@ -596,3 +596,34 @@ func TestTextConfigDirtyAndFilterLogLines(t *testing.T) {
 		t.Fatalf("wss filter = %q", joinedWSS)
 	}
 }
+
+func TestHandleTraySessionMessage(t *testing.T) {
+	prevRan := trayShutdownRan.Swap(false)
+	prevIn := trayInShutdown.Swap(false)
+	t.Cleanup(func() {
+		trayShutdownRan.Store(prevRan)
+		trayInShutdown.Store(prevIn)
+	})
+
+	calls := 0
+	onShutdown := func() { calls++ }
+
+	// WM_QUERYENDSESSION must approve shutdown (1) without terminating early.
+	if handled, ret := handleTraySessionMessage(wmQueryEndSession, 0, onShutdown); !handled || ret != 1 || calls != 0 {
+		t.Fatalf("WM_QUERYENDSESSION = (%v, %d, calls=%d), want (true, 1, 0)", handled, ret, calls)
+	}
+	// Cancelled WM_ENDSESSION (wParam == 0) must not tear down the proxy.
+	if handled, ret := handleTraySessionMessage(wmEndSession, 0, onShutdown); !handled || ret != 0 || calls != 0 || trayInShutdown.Load() {
+		t.Fatalf("cancelled WM_ENDSESSION = (%v, %d, calls=%d, inShutdown=%v)", handled, ret, calls, trayInShutdown.Load())
+	}
+	// Confirmed WM_ENDSESSION (wParam == 1) must run shutdown exactly once.
+	if handled, ret := handleTraySessionMessage(wmEndSession, 1, onShutdown); !handled || ret != 0 || calls != 1 || !trayInShutdown.Load() {
+		t.Fatalf("confirmed WM_ENDSESSION = (%v, %d, calls=%d, inShutdown=%v)", handled, ret, calls, trayInShutdown.Load())
+	}
+	if handled, ret := handleTraySessionMessage(wmEndSession, 1, onShutdown); !handled || ret != 0 || calls != 1 {
+		t.Fatalf("duplicate WM_ENDSESSION must be idempotent: (%v, %d, calls=%d)", handled, ret, calls)
+	}
+	if handled, _ := handleTraySessionMessage(0x0010, 0, onShutdown); handled {
+		t.Fatal("WM_CLOSE must not be handled by handleTraySessionMessage")
+	}
+}
