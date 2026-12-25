@@ -5,7 +5,9 @@
 # 3. Linux Desktop (amd64, arm64) archives with installers
 param(
     [switch]$SkipAndroid = $false,
-    [switch]$SkipDesktop = $false
+    [switch]$SkipDesktop = $false,
+    [switch]$SkipWindows = $false,
+    [switch]$SkipLinux = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,8 +17,14 @@ $SrcDir = Join-Path $RootDir "src"
 $BinDir = Join-Path $RootDir "bin"
 $DistDir = Join-Path $RootDir "dist"
 
-# Terminate any running local development instances of tgws before building
-Get-Process -Name "tgws*", "teleweb*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# Terminate only local TeleWEB executables launched from this repository's dist/ directory
+$DistPrefix = (Resolve-Path $DistDir -ErrorAction SilentlyContinue)
+if ($DistPrefix) {
+    $prefixStr = $DistPrefix.Path.TrimEnd('\') + '\'
+    Get-Process -Name "tgws*", "teleweb*" -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and $_.Path.StartsWith($prefixStr, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false }
+    } | Stop-Process -Force -ErrorAction SilentlyContinue
+}
 
 # 1. Locate Go compiler
 $GoPath = "go"
@@ -40,8 +48,7 @@ if (-not (Get-Command $PythonCmd -ErrorAction SilentlyContinue)) {
         "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe",
         "C:\Program Files\Python314\python.exe",
         "C:\Program Files\Python313\python.exe",
-        "C:\Program Files\Python312\python.exe",
-        "C:\Program Files\WorkBuddyAI\resources\vendor\python\python.exe"
+        "C:\Program Files\Python312\python.exe"
     )
     foreach ($c in $pyCandidates) {
         if (Test-Path $c) { $PythonCmd = $c; break }
@@ -235,7 +242,7 @@ if (-not $SkipAndroid) {
 # ==============================================================================
 # PHASE 2: Windows Desktop Packages (amd64, 386, arm64)
 # ==============================================================================
-if (-not $SkipDesktop) {
+if (-not $SkipDesktop -and -not $SkipWindows) {
     Write-Host "`n>>> [2/3] Building Windows Desktop Packages..." -ForegroundColor Yellow
 
     if (Test-Path "$RootDir\icon.png") {
@@ -263,7 +270,7 @@ if (-not $SkipDesktop) {
         $outExe = Join-Path $dir "tgws.exe"
         Push-Location $SrcDir
         try {
-            & $GoPath build -trimpath -ldflags="-s -w -H=windowsgui" -tags nativegui -o $outExe .
+            & $GoPath build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$Version" -tags nativegui -o $outExe .
             if ($LASTEXITCODE -ne 0) { throw "Windows build failed for $arch" }
             $fi = Get-Item $outExe
             Write-Host " [OK] ($([math]::Round($fi.Length / 1MB, 2)) MB)" -ForegroundColor Green
@@ -287,10 +294,12 @@ if (-not $SkipDesktop) {
         Pack-TarGz $dir "$dir.tar.gz" "teleweb-windows-$arch"
         Write-Host "  [OK] Packed teleweb-windows-$arch (.zip / .tar.gz)" -ForegroundColor Green
     }
+}
 
-    # ==============================================================================
-    # PHASE 3: Linux Desktop Packages (amd64, arm64)
-    # ==============================================================================
+# ==============================================================================
+# PHASE 3: Linux Desktop Packages (amd64, arm64)
+# ==============================================================================
+if (-not $SkipDesktop -and -not $SkipLinux) {
     Write-Host "`n>>> [3/3] Building Linux Desktop Packages..." -ForegroundColor Yellow
 
     foreach ($arch in @("amd64", "arm64")) {
@@ -334,7 +343,11 @@ Write-Host " Release Asset Verification (dist/)" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 $assets = Get-ChildItem $DistDir -File | Where-Object {
-    $_.Name -match '\.(zip|tar\.gz|exe)$'
+    $_.Name -match '^(teleweb-(v[^/\\]+-multiarch\.zip|(windows-(amd64|386|arm64)|linux-(amd64|arm64))\.(zip|tar\.gz))|tgws-windows-(amd64|386|arm64)\.exe)$'
+} | Sort-Object Name
+
+$extraFiles = Get-ChildItem $DistDir -File | Where-Object {
+    $_.Name -notin $assets.Name
 } | Sort-Object Name
 
 foreach ($a in $assets) {
@@ -344,8 +357,11 @@ foreach ($a in $assets) {
 
 Write-Host "------------------------------------------------------------"
 Write-Host " Total release assets in dist/: $($assets.Count)" -ForegroundColor Cyan
-if ($assets.Count -ge 14) {
+if ($extraFiles.Count -gt 0) {
+    Write-Warning " Non-release/stale files in dist/: $(($extraFiles | ForEach-Object { $_.Name }) -join ', ')"
+}
+if ($assets.Count -eq 14) {
     Write-Host " [SUCCESS] Full set of 14 release assets assembled successfully!" -ForegroundColor Green
 } else {
-    Write-Warning " Found $($assets.Count) assets (expected 14). Please review the build log."
+    Write-Warning " Found $($assets.Count) release assets (expected 14). Please review the build log."
 }
