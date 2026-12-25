@@ -1517,6 +1517,9 @@ func (w *wsConn) writeFramePrefix(op byte, prefix, p []byte) error {
 	} else {
 		frame = make([]byte, totalLen)
 	}
+	if bufPtr != nil && returnPool != nil {
+		defer returnPool.Put(bufPtr)
+	}
 	copy(frame[:hLen], hBuf[:hLen])
 	payload := frame[hLen:totalLen]
 	if len(prefix) > 0 {
@@ -1548,10 +1551,6 @@ func (w *wsConn) writeFramePrefix(op byte, prefix, p []byte) error {
 	err := writeFull(w.conn, frame)
 	if err != nil {
 		w.writeDeadline = time.Time{}
-	}
-
-	if bufPtr != nil && returnPool != nil {
-		returnPool.Put(bufPtr)
 	}
 	return err
 }

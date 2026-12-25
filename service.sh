@@ -142,9 +142,6 @@ while [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ]; do
     else
       update_description stopped
     fi
-    if [ $((LOOP_TICK % 5)) -eq 0 ]; then
-      rotate_all_logs
-    fi
     FAILS=0
     INTERVAL=60
   else
@@ -161,6 +158,9 @@ while [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ]; do
     else
       INTERVAL=60
     fi
+  fi
+  if [ $((LOOP_TICK % 5)) -eq 0 ]; then
+    rotate_all_logs
   fi
 done
 

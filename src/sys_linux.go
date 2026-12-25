@@ -284,6 +284,19 @@ func startConsole() {}
 
 func setCmdNoWindow(cmd *exec.Cmd) {}
 
+func setKillProcessGroup(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return os.ErrProcessDone
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+}
+
 func resetNetworkStack() error {
 	if isAndroidRuntime() {
 		if err := exec.Command("ndc", "resolver", "flushdefaultif").Run(); err == nil {

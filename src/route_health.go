@@ -450,6 +450,7 @@ func markWorkerCooldownDC(host string, dc int, retryAfter time.Duration) {
 		until:   time.Now().Add(retryAfter),
 		strikes: strikes,
 	})
+	capWorkerCooldownsLocked()
 	if dc > 0 {
 		logf("worker %s (DC%d): rate limited (HTTP 429/503); quarantined for %v", host, dc, retryAfter.Round(time.Second))
 	} else {
@@ -479,20 +480,65 @@ func markWorkerRateLimit(host string, dc int, err error) {
 	markWorkerCooldownDC(host, dc, retryAfter)
 }
 
+func capWorkerCooldownsLocked() {
+	now := time.Now()
+	count := 0
+	var oldestKey any
+	var oldestUntil time.Time
+	workerCooldowns.Range(func(key, val any) bool {
+		cd, ok := val.(workerCooldownState)
+		if !ok || !now.Before(cd.until) {
+			workerCooldowns.CompareAndDelete(key, val)
+			return true
+		}
+		count++
+		if oldestKey == nil || cd.until.Before(oldestUntil) {
+			oldestKey = key
+			oldestUntil = cd.until
+		}
+		return true
+	})
+	for count > routeHealthCap && oldestKey != nil {
+		workerCooldowns.Delete(oldestKey)
+		count--
+		oldestKey = nil
+		workerCooldowns.Range(func(key, val any) bool {
+			cd, ok := val.(workerCooldownState)
+			if !ok {
+				return true
+			}
+			if oldestKey == nil || cd.until.Before(oldestUntil) {
+				oldestKey = key
+				oldestUntil = cd.until
+			}
+			return true
+		})
+	}
+}
+
 func clearWorkerCooldown(host string, optDC ...int) {
 	dc := 0
 	if len(optDC) > 0 {
 		dc = optDC[0]
 	}
-	key := host
 	if dc > 0 {
-		key = workerCooldownKey(host, dc)
+		key := workerCooldownKey(host, dc)
 		workerCooldowns.Delete(key)
+		workerCooldowns.Delete(host)
+		workerStrikesMu.Lock()
+		delete(workerStrikes, key)
+		delete(workerStrikes, host)
+		workerStrikesMu.Unlock()
+		return
 	}
 	workerCooldowns.Delete(host)
 	workerStrikesMu.Lock()
-	delete(workerStrikes, key)
 	delete(workerStrikes, host)
+	for _, d := range []int{1, 2, 3, 4, 5, 203} {
+		k := workerCooldownKey(host, d)
+		workerCooldowns.Delete(k)
+		delete(workerStrikes, k)
+	}
 	workerStrikesMu.Unlock()
 }
 
@@ -529,6 +575,19 @@ func recordWorkerStall(host string, dc int) {
 		delete(workerStrikes, key)
 	} else {
 		workerStrikes[key] = st
+		for len(workerStrikes) > routeHealthCap {
+			var oldestKey string
+			var oldestAt time.Time
+			for k, v := range workerStrikes {
+				if oldestKey == "" || v.first.Before(oldestAt) {
+					oldestKey, oldestAt = k, v.first
+				}
+			}
+			if oldestKey == "" {
+				break
+			}
+			delete(workerStrikes, oldestKey)
+		}
 	}
 	workerStrikesMu.Unlock()
 
@@ -628,33 +687,41 @@ func loadLearnedDCs() {
 }
 
 var (
-	persistLearnedDCWG     sync.WaitGroup
-	learnedDCPersistQueued atomic.Bool
+	persistLearnedDCWG      sync.WaitGroup
+	learnedDCPersistRunning bool
 )
 
 func queuePersistLearnedDCs() {
-	if !learnedDCPersistQueued.CompareAndSwap(false, true) {
+	learnedDCMu.Lock()
+	if !learnedDCDirty || learnedDCPersistRunning {
+		learnedDCMu.Unlock()
 		return
 	}
+	learnedDCPersistRunning = true
 	persistLearnedDCWG.Add(1)
+	learnedDCMu.Unlock()
+
 	go func() {
 		defer persistLearnedDCWG.Done()
 		for {
-			learnedDCPersistQueued.Store(false)
-			persistLearnedDCs()
-			if !learnedDCPersistQueued.Load() {
+			ok := persistLearnedDCs()
+			learnedDCMu.Lock()
+			if !ok || !learnedDCDirty {
+				learnedDCPersistRunning = false
+				learnedDCMu.Unlock()
 				return
 			}
+			learnedDCMu.Unlock()
 		}
 	}()
 }
 
-func persistLearnedDCs() {
+func persistLearnedDCs() bool {
 	ensureDir()
 	learnedDCMu.Lock()
 	if !learnedDCDirty {
 		learnedDCMu.Unlock()
-		return
+		return true
 	}
 	gen := learnedDCGen
 	m := make(map[string]learnedDCEntry)
@@ -666,7 +733,7 @@ func persistLearnedDCs() {
 
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return
+		return false
 	}
 	dst := path("dc-learned.json")
 	learnedDCDiskMu.Lock()
@@ -677,13 +744,14 @@ func persistLearnedDCs() {
 		// learned map: the dirty flag stays set, so the next learnDC
 		// retries the persist.
 		logf("dc-learn: persist failed: %v", err)
-		return
+		return false
 	}
 	learnedDCMu.Lock()
 	if learnedDCGen == gen {
 		learnedDCDirty = false
 	}
 	learnedDCMu.Unlock()
+	return true
 }
 
 // learnedDCCap bounds the learned IP->DC map (see learnDC); when it overflows,
@@ -1254,7 +1322,11 @@ const (
 	domainDegradeThreshold = 2
 )
 
-var domainLastPoP sync.Map // map[string]string: domain -> CF PoP telemetry code
+var (
+	domainLastPoP      sync.Map // map[string]string: domain -> CF PoP telemetry code
+	domainLastPoPCount atomic.Int64
+	domainLastPoPPrune sync.Mutex
+)
 
 // stripKWSSubdomain extracts "<rest>" when host starts with "kws<digits>[-<digits>].<rest>".
 func stripKWSSubdomain(h string) (string, bool) {
@@ -1291,9 +1363,29 @@ func noteDomainPoP(host, pop string) {
 	if pop == "" || host == "" {
 		return
 	}
-	if base := extractBaseDomain(host); base != "" {
-		domainLastPoP.Store(base, pop)
+	base := extractBaseDomain(host)
+	if base == "" {
+		return
 	}
+	if _, loaded := domainLastPoP.LoadOrStore(base, pop); loaded {
+		domainLastPoP.Store(base, pop)
+		return
+	}
+	if domainLastPoPCount.Add(1) <= routeHealthCap {
+		return
+	}
+	domainLastPoPPrune.Lock()
+	defer domainLastPoPPrune.Unlock()
+	var kept int64
+	domainLastPoP.Range(func(k, _ any) bool {
+		if kept >= routeHealthCap {
+			domainLastPoP.Delete(k)
+			return true
+		}
+		kept++
+		return true
+	})
+	domainLastPoPCount.Store(kept)
 }
 
 func capDomainHealthLocked() {
@@ -2006,12 +2098,18 @@ func sweepRouteCaches() {
 		}
 	}
 	if len(activeDomains) > 0 {
+		domainLastPoPPrune.Lock()
+		var kept int64
 		domainLastPoP.Range(func(key, _ any) bool {
 			if domain, ok := key.(string); ok && !activeDomains[domain] {
 				domainLastPoP.Delete(key)
+				return true
 			}
+			kept++
 			return true
 		})
+		domainLastPoPCount.Store(kept)
+		domainLastPoPPrune.Unlock()
 	}
 }
 

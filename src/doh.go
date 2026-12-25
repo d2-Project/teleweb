@@ -150,6 +150,14 @@ func dialDoHConn(ctx context.Context, network, addr string) (net.Conn, error) {
 						return wrapStdTLSConn(r.conn, host), nil
 					}
 				case <-dialCtx.Done():
+					cancelRace()
+					go func(rem int) {
+						for j := 0; j < rem; j++ {
+							if leftover := <-resCh; leftover.conn != nil {
+								_ = leftover.conn.Close()
+							}
+						}
+					}(len(bootstrapIPs) - i)
 					return nil, dialCtx.Err()
 				}
 			}
@@ -215,9 +223,7 @@ func storeDoHCache(host string, entry dohCacheEntry) {
 	if dohCacheCount.Add(1) <= 256 {
 		return
 	}
-	if !dohCachePrune.TryLock() {
-		return
-	}
+	dohCachePrune.Lock()
 	defer dohCachePrune.Unlock()
 	now := time.Now()
 	type expItem struct {
