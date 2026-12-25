@@ -969,12 +969,8 @@ func TestH2PostPacket_TextHTMLMarksFailAndEmpty200ReturnsNonNil(t *testing.T) {
 func TestResetH2IdleConnections_ClearsAtomicLastUsed(t *testing.T) {
 	h2ClientsMu.Lock()
 	origClients := h2Clients
-	origLastUsed := h2LastUsed
 	h2Clients = map[string]*http.Client{
 		"h2-reset-leak.invalid": {Transport: &http.Transport{}},
-	}
-	h2LastUsed = map[string]time.Time{
-		"h2-reset-leak.invalid": time.Now(),
 	}
 	h2ClientsMu.Unlock()
 
@@ -988,7 +984,6 @@ func TestResetH2IdleConnections_ClearsAtomicLastUsed(t *testing.T) {
 		h2LastUsedAtomic.Delete("orphan-atomic.invalid")
 		h2ClientsMu.Lock()
 		h2Clients = origClients
-		h2LastUsed = origLastUsed
 		h2ClientsMu.Unlock()
 	})
 
