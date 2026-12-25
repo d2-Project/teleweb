@@ -58,8 +58,8 @@ func TestTailLog_BoundedTail(t *testing.T) {
 func TestLogDeduplication(t *testing.T) {
 	origDir := getBaseDir()
 	setBaseDir(t.TempDir())
-	origLog := logFile
 	logMu.Lock()
+	origLog := logFile
 	logFile = nil
 	lastLogRaw = ""
 	repeatLogCount = 0
@@ -199,7 +199,7 @@ func TestReadLogTailBytesBounded(t *testing.T) {
 
 func TestRotateLogFile_ConcurrentWrites(t *testing.T) {
 	tmpDir := t.TempDir()
-	origBase := baseDir
+	origBase := getBaseDir()
 	setBaseDir(tmpDir)
 	defer func() { setBaseDir(origBase) }()
 

@@ -451,14 +451,11 @@ func TestPublicTunnelWorkersRoundRobin(t *testing.T) {
 func TestOutboundProxyChangeInvalidatesIdleTransports(t *testing.T) {
 	h2ClientsMu.Lock()
 	origH2 := h2Clients
-	origUsed := h2LastUsed
 	h2Clients = map[string]*http.Client{"cached.cf.test": {Transport: &http.Transport{}}}
-	h2LastUsed = map[string]time.Time{"cached.cf.test": time.Now()}
 	h2ClientsMu.Unlock()
 	t.Cleanup(func() {
 		h2ClientsMu.Lock()
 		h2Clients = origH2
-		h2LastUsed = origUsed
 		h2ClientsMu.Unlock()
 	})
 

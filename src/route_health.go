@@ -1973,7 +1973,8 @@ func sweepRouteCaches() {
 	for _, d := range cfDomainsCached() {
 		activeDomains[d] = true
 	}
-	if w := customCFWorkerCached(); w != "" {
+	if w := workerHostOnly(customCFWorkerCached()); w != "" {
+		activeDomains[w] = true
 		parts := strings.SplitN(w, ".", 2)
 		if len(parts) == 2 {
 			activeDomains[parts[1]] = true

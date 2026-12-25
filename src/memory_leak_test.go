@@ -236,14 +236,34 @@ func TestMemoryLeak_DoHCache_Churn(t *testing.T) {
 // hosts and cleans up idle connections.
 func TestMemoryLeak_H2Clients_PoolBound(t *testing.T) {
 	h2ClientsMu.Lock()
-	// Reset map for clean test
-	for k, c := range h2Clients {
-		if tr, ok := c.Transport.(*http.Transport); ok {
-			tr.CloseIdleConnections()
-		}
-		delete(h2Clients, k)
-	}
+	origClients := h2Clients
+	h2Clients = make(map[string]*http.Client)
 	h2ClientsMu.Unlock()
+	origAtomic := map[string]int64{}
+	h2LastUsedAtomic.Range(func(k, v any) bool {
+		if ks, ok := k.(string); ok {
+			origAtomic[ks] = v.(*atomic.Int64).Load()
+		}
+		h2LastUsedAtomic.Delete(k)
+		return true
+	})
+	defer func() {
+		h2ClientsMu.Lock()
+		for _, c := range h2Clients {
+			if tr, ok := c.Transport.(*http.Transport); ok {
+				tr.CloseIdleConnections()
+			}
+		}
+		h2Clients = origClients
+		h2ClientsMu.Unlock()
+		h2LastUsedAtomic.Range(func(k, _ any) bool {
+			h2LastUsedAtomic.Delete(k)
+			return true
+		})
+		for k, v := range origAtomic {
+			touchH2LastUsedAtomic(k, v)
+		}
+	}()
 
 	// Request 50 different hosts
 	for i := 0; i < 50; i++ {
@@ -268,24 +288,45 @@ func TestMemoryLeak_H2Clients_PoolBound(t *testing.T) {
 // is evicted when the pool reaches its capacity of 8.
 func TestMemoryLeak_H2Clients_LRUEviction(t *testing.T) {
 	h2ClientsMu.Lock()
-	for k, c := range h2Clients {
-		if tr, ok := c.Transport.(*http.Transport); ok {
-			tr.CloseIdleConnections()
-		}
-		delete(h2Clients, k)
-		delete(h2LastUsed, k)
-	}
+	origClients := h2Clients
+	h2Clients = make(map[string]*http.Client)
 	h2ClientsMu.Unlock()
+	origAtomic := map[string]int64{}
+	h2LastUsedAtomic.Range(func(k, v any) bool {
+		if ks, ok := k.(string); ok {
+			origAtomic[ks] = v.(*atomic.Int64).Load()
+		}
+		h2LastUsedAtomic.Delete(k)
+		return true
+	})
+	defer func() {
+		h2ClientsMu.Lock()
+		for _, c := range h2Clients {
+			if tr, ok := c.Transport.(*http.Transport); ok {
+				tr.CloseIdleConnections()
+			}
+		}
+		h2Clients = origClients
+		h2ClientsMu.Unlock()
+		h2LastUsedAtomic.Range(func(k, _ any) bool {
+			h2LastUsedAtomic.Delete(k)
+			return true
+		})
+		for k, v := range origAtomic {
+			touchH2LastUsedAtomic(k, v)
+		}
+	}()
 
-	// Insert 8 hosts sequentially: host-0 through host-7
+	// Insert 8 hosts with deterministic monotonic timestamps (host-0 oldest, host-7 newest)
+	base := time.Now().Add(-10 * time.Second).UnixNano()
 	for i := 0; i < 8; i++ {
 		host := fmt.Sprintf("lru-host-%d.cf.com", i)
 		_ = getH2Client(host)
-		time.Sleep(2 * time.Millisecond)
+		touchH2LastUsedAtomic(host, base+int64(i)*int64(time.Millisecond))
 	}
 
-	// Touch host-0 again to make it the most recently used
-	_ = getH2Client("lru-host-0.cf.com")
+	// Refresh host-0 so host-1 becomes the least recently used entry
+	touchH2LastUsedAtomic("lru-host-0.cf.com", base+100*int64(time.Millisecond))
 
 	// Insert a 9th host
 	_ = getH2Client("lru-host-new.cf.com")
@@ -359,9 +400,9 @@ func TestMemoryLeak_BoundedMaps_ProtectAndLearnedDCs(t *testing.T) {
 	}
 	t.Logf("protectWarnings count after 1,000 calls: %d (bound=128)", warnCount)
 
-	// 2. learnedDCs churn with 1,000 IPs
-	for i := 0; i < 1000; i++ {
-		ip := fmt.Sprintf("198.51.100.%d", i%250)
+	// 2. learnedDCs churn with 500 distinct valid Telegram subnet IPs (149.154.160.0/20)
+	for i := 0; i < 500; i++ {
+		ip := fmt.Sprintf("149.154.%d.%d", 162+(i/250), (i%250)+1)
 		learnDC(ip, (i%5)+1, i%2 == 0)
 	}
 
@@ -370,10 +411,13 @@ func TestMemoryLeak_BoundedMaps_ProtectAndLearnedDCs(t *testing.T) {
 		dcCount++
 		return true
 	})
-	if dcCount > 256 {
-		t.Fatalf("learnedDCs exceeded hard cap: got %d, max allowed 256", dcCount)
+	if dcCount == 0 {
+		t.Fatal("learnedDCs accepted zero Telegram subnet IPs; cap/eviction was not exercised")
 	}
-	t.Logf("learnedDCs count after 1,000 calls: %d (bound=256)", dcCount)
+	if dcCount > learnedDCCap {
+		t.Fatalf("learnedDCs exceeded hard cap: got %d, max allowed %d", dcCount, learnedDCCap)
+	}
+	t.Logf("learnedDCs count after 500 valid Telegram IPs: %d (bound=%d)", dcCount, learnedDCCap)
 }
 
 // TestMemoryLeak_RaceCandidates_GoroutineCleanup ensures all losing/slow candidates
@@ -472,6 +516,13 @@ func BenchmarkMTProtoFramer_Feed(b *testing.B) {
 // TestMemoryLeak_WsPool_DisabledDrain ensures that disabling the pool at
 // runtime (poolSize=0) releases every queued socket instead of leaking FDs.
 func TestMemoryLeak_WsPool_DisabledDrain(t *testing.T) {
+	origBase := getBaseDir()
+	setBaseDir(t.TempDir())
+	invalidateCfgFileCache("pool_size")
+	t.Cleanup(func() {
+		invalidateCfgFileCache("pool_size")
+		setBaseDir(origBase)
+	})
 	pool := newWsPool(context.Background(), 2)
 	q, _ := pool.getQueue(poolSlot{dc: 1, isMedia: false, isTest: false})
 

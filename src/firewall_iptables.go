@@ -706,10 +706,12 @@ func setupRules() error {
 		}
 	}
 	apps, uids := installedApps()
-	if err := iptSetup(findBin("iptables"), uids, telegramV4, "TELEWEB", "IPv4"); err != nil {
+	iptables := findBin("iptables")
+	ip6tables := findBin("ip6tables")
+	if err := iptSetup(iptables, uids, telegramV4, "TELEWEB", "IPv4"); err != nil {
 		return err
 	}
-	if ip6tables := findBin("ip6tables"); ip6tables != "" {
+	if ip6tables != "" {
 		if err := iptSetup(ip6tables, uids, telegramV6, "TELEWEB", "IPv6"); err != nil {
 			// Not fatal: some kernels ship without usable ip6tables NAT; block
 			// direct Telegram IPv6 to force immediate fallback to IPv4 WSS and
@@ -729,10 +731,10 @@ func setupRules() error {
 	} else {
 		recordIPv6RuleState(false, false)
 	}
-	setupCallsBypass(findBin("iptables"))
-	setupCallsBypass(findBin("ip6tables"))
-	setupTetherMSS(findBin("iptables"))
-	setupTetherMSS(findBin("ip6tables"))
+	setupCallsBypass(iptables)
+	setupCallsBypass(ip6tables)
+	setupTetherMSS(iptables)
+	setupTetherMSS(ip6tables)
 	if len(apps) > 0 {
 		logf("redirection enabled; apps: %s (+ universal package-agnostic scope)", appNames(apps))
 	} else {
@@ -754,17 +756,19 @@ func cleanupRules() {
 		return
 	}
 	clearIPv6RuleState()
-	cleanupIPv6FilterBlock(findBin("ip6tables"), telegramV6)
+	iptables := findBin("iptables")
+	ip6tables := findBin("ip6tables")
+	cleanupIPv6FilterBlock(ip6tables, telegramV6)
 	_, uids := loadCachedApps()
-	iptCleanup(findBin("iptables"), uids, "TELEWEB")
+	iptCleanup(iptables, uids, "TELEWEB")
 	// Remove the previous release's IPv6 chain as well: setupRules installs
 	// TELEWEB into ip6tables whenever ip6tables exists, so cleanup must not
 	// leave a stale chain behind.
-	iptCleanup(findBin("ip6tables"), uids, "TELEWEB")
-	cleanupCallsBypass(findBin("iptables"))
-	cleanupCallsBypass(findBin("ip6tables"))
-	cleanupTetherMSS(findBin("iptables"))
-	cleanupTetherMSS(findBin("ip6tables"))
+	iptCleanup(ip6tables, uids, "TELEWEB")
+	cleanupCallsBypass(iptables)
+	cleanupCallsBypass(ip6tables)
+	cleanupTetherMSS(iptables)
+	cleanupTetherMSS(ip6tables)
 }
 
 func familyRulesHealthy(bin string, cidrs []string) bool {
