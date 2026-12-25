@@ -26,8 +26,7 @@ const (
 var (
 	h2ClientsMu            sync.RWMutex
 	h2Clients              = make(map[string]*http.Client)
-	h2LastUsed             = make(map[string]time.Time)
-	h2LastUsedAtomic       sync.Map // host -> *atomic.Int64 (UnixNano) for RLock reads
+	h2LastUsedAtomic       sync.Map // host -> *atomic.Int64 (UnixNano)
 	h2FailsMu              sync.RWMutex
 	h2Fails                = make(map[string]time.Time)
 	h2SuccessMu            sync.RWMutex
@@ -64,9 +63,7 @@ func getH2Client(host string) *http.Client {
 	h2ClientsMu.Lock()
 	defer h2ClientsMu.Unlock()
 	if c, ok := h2Clients[host]; ok {
-		now := time.Now()
-		h2LastUsed[host] = now
-		touchH2LastUsedAtomic(host, now.UnixNano())
+		touchH2LastUsedAtomic(host, time.Now().UnixNano())
 		return c
 	}
 
@@ -75,11 +72,9 @@ func getH2Client(host string) *http.Client {
 		var oldestHost string
 		var oldestNano int64
 		for h := range h2Clients {
-			tNano := h2LastUsed[h].UnixNano()
+			var tNano int64
 			if v, exists := h2LastUsedAtomic.Load(h); exists {
-				if atomicNano := v.(*atomic.Int64).Load(); atomicNano > tNano {
-					tNano = atomicNano
-				}
+				tNano = v.(*atomic.Int64).Load()
 			}
 			if oldestHost == "" || tNano < oldestNano {
 				oldestHost = h
@@ -91,7 +86,6 @@ func getH2Client(host string) *http.Client {
 				tr.CloseIdleConnections()
 			}
 			delete(h2Clients, oldestHost)
-			delete(h2LastUsed, oldestHost)
 			h2LastUsedAtomic.Delete(oldestHost)
 		}
 	}
@@ -121,10 +115,8 @@ func getH2Client(host string) *http.Client {
 		Transport: tr,
 		Timeout:   65 * time.Second,
 	}
-	now := time.Now()
 	h2Clients[host] = c
-	h2LastUsed[host] = now
-	touchH2LastUsedAtomic(host, now.UnixNano())
+	touchH2LastUsedAtomic(host, time.Now().UnixNano())
 	return c
 }
 
@@ -276,7 +268,6 @@ func resetH2IdleConnections() {
 			}
 		}
 		delete(h2Clients, h)
-		delete(h2LastUsed, h)
 		h2LastUsedAtomic.Delete(h)
 	}
 	h2LastUsedAtomic.Range(func(k, _ any) bool {
@@ -933,7 +924,7 @@ func bridgeH2Media(ctx context.Context, c net.Conn, init []byte, id int64, dc in
 					var zero8 [8]byte
 					if !bytes.Equal(rawMTProto[:8], zero8[:]) {
 						replayMu.Lock()
-						replayBody = append([]byte(nil), rawMTProto...)
+						replayBody = append(replayBody[:0], rawMTProto...)
 						replayCreated = time.Now()
 						replayTries = 0
 						replayMu.Unlock()

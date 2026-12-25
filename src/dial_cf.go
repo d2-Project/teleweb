@@ -129,10 +129,12 @@ func (g *singleflightGroup[V]) Do(ctx context.Context, key string, fn func(conte
 	g.mu.Unlock()
 
 	go func() {
-		callCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		var callCtx context.Context
+		var cancel context.CancelFunc
 		if dl, ok := ctx.Deadline(); ok && time.Until(dl) > 3*time.Second {
-			cancel()
 			callCtx, cancel = context.WithDeadline(context.Background(), dl)
+		} else {
+			callCtx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
 		}
 		defer cancel()
 		defer func() {

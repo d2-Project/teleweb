@@ -188,11 +188,19 @@ func resetDoHIdleConnections() {
 	}
 }
 
+var (
+	dohCacheCount  atomic.Int64
+	dohCachePrune  sync.Mutex
+	dohOutageUntil atomic.Int64
+	dohLastProbe   atomic.Int64
+)
+
 func clearDoHCache() {
 	dohCache.Range(func(key, _ any) bool {
 		dohCache.Delete(key)
 		return true
 	})
+	dohCacheCount.Store(0)
 	resetDoHOutage()
 }
 
@@ -200,7 +208,17 @@ func readDoHEnabled() bool         { return readFlag("doh_enabled", true) }
 func writeDoHEnabled(v bool) error { return writeFlag("doh_enabled", v) }
 
 func storeDoHCache(host string, entry dohCacheEntry) {
-	dohCache.Store(host, entry)
+	if _, loaded := dohCache.LoadOrStore(host, entry); loaded {
+		dohCache.Store(host, entry)
+		return
+	}
+	if dohCacheCount.Add(1) <= 256 {
+		return
+	}
+	if !dohCachePrune.TryLock() {
+		return
+	}
+	defer dohCachePrune.Unlock()
 	now := time.Now()
 	type expItem struct {
 		key string
@@ -229,12 +247,8 @@ func storeDoHCache(host string, entry dohCacheEntry) {
 		items[oldestIdx] = items[len(items)-1]
 		items = items[:len(items)-1]
 	}
+	dohCacheCount.Store(int64(len(items)))
 }
-
-var (
-	dohOutageUntil atomic.Int64
-	dohLastProbe   atomic.Int64
-)
 
 func resetDoHOutage() {
 	dohOutageUntil.Store(0)
@@ -388,7 +402,11 @@ func resolveDoHRace(ctx context.Context, host string) ([]netip.Addr, error) {
 		if time.Now().Before(entry.expires) && len(entry.ips) > 0 {
 			return append([]netip.Addr(nil), entry.ips...), nil
 		}
-		dohCache.Delete(host)
+		if _, deleted := dohCache.LoadAndDelete(host); deleted {
+			if dohCacheCount.Add(-1) < 0 {
+				dohCacheCount.Store(0)
+			}
+		}
 	}
 
 	if isDoHInCooldown() {

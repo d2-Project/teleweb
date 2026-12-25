@@ -861,12 +861,12 @@ func loopbackPprofAddr(raw string) string {
 }
 
 func shouldReleaseIdleHeap(minReleasable uint64) bool {
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	if ms.HeapIdle <= ms.HeapReleased {
+	samples := []metrics.Sample{{Name: "/memory/classes/heap/free:bytes"}}
+	metrics.Read(samples)
+	if samples[0].Value.Kind() != metrics.KindUint64 {
 		return false
 	}
-	return ms.HeapIdle-ms.HeapReleased >= minReleasable
+	return samples[0].Value.Uint64() >= minReleasable
 }
 
 func initMemoryTuning() {
@@ -1029,15 +1029,18 @@ func serve() {
 
 func serveOnPort(port int) {
 	ensureDir()
+	trimLogFileIfLarge(path("tgws.log"), 128*1024)
 	lf, e := os.OpenFile(path("tgws.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if e == nil {
 		logMu.Lock()
 		logFile = lf
+		logSuppressStderr.Store(true)
 		logMu.Unlock()
 		defer func() {
 			logMu.Lock()
 			if logFile == lf {
 				logFile = nil
+				logSuppressStderr.Store(false)
 			}
 			logMu.Unlock()
 			_ = lf.Close()

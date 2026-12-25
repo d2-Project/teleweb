@@ -91,15 +91,16 @@ func isSelfDialPortTarget(port uint16, dst netip.AddrPort) bool {
 	now := time.Now()
 	selfDialMu.RLock()
 	entries := selfDialPorts[port]
-	selfDialMu.RUnlock()
 	for _, e := range entries {
 		if !now.Before(e.exp) {
 			continue
 		}
 		if !e.dst.IsValid() || e.dst == norm {
+			selfDialMu.RUnlock()
 			return true
 		}
 	}
+	selfDialMu.RUnlock()
 	return false
 }
 
@@ -142,40 +143,7 @@ func (s *selfPortConn) Close() error {
 	return s.Conn.Close()
 }
 
-func (s *selfPortConn) SetNoDelay(noDelay bool) error {
-	if tc, ok := s.Conn.(interface{ SetNoDelay(bool) error }); ok {
-		return tc.SetNoDelay(noDelay)
-	}
-	return nil
-}
-
-func (s *selfPortConn) SetReadBuffer(bytes int) error {
-	if tc, ok := s.Conn.(interface{ SetReadBuffer(int) error }); ok {
-		return tc.SetReadBuffer(bytes)
-	}
-	return nil
-}
-
-func (s *selfPortConn) SetWriteBuffer(bytes int) error {
-	if tc, ok := s.Conn.(interface{ SetWriteBuffer(int) error }); ok {
-		return tc.SetWriteBuffer(bytes)
-	}
-	return nil
-}
-
-func (s *selfPortConn) SetKeepAlive(keepalive bool) error {
-	if tc, ok := s.Conn.(interface{ SetKeepAlive(bool) error }); ok {
-		return tc.SetKeepAlive(keepalive)
-	}
-	return nil
-}
-
-func (s *selfPortConn) SetKeepAlivePeriod(d time.Duration) error {
-	if tc, ok := s.Conn.(interface{ SetKeepAlivePeriod(time.Duration) error }); ok {
-		return tc.SetKeepAlivePeriod(d)
-	}
-	return nil
-}
+func (s *selfPortConn) Unwrap() net.Conn { return s.Conn }
 
 // isTelegramTarget reports whether addr names a Telegram endpoint that the
 // platform redirector will intercept; such dials must reserve their local port
