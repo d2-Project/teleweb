@@ -128,7 +128,7 @@ reset_stale_boot_state() {
   if [ -n "$cur_boot" ] && [ "$cur_boot" != "$old_boot" ]; then
     log_msg "INFO" "Обнаружен новый boot_id ($cur_boot != $old_boot). Сброс устаревших PID и блокировок..."
     rm -rf "$LOCK_DIR"
-    rm -f "$SUP_PID_FILE" "$TELEWEB_DIR/tgws.pid" "$TELEWEB_DIR/watchdog.pid"
+    rm -f "$SUP_PID_FILE" "$TELEWEB_DIR/tgws.pid" "$TELEWEB_DIR/watchdog.pid" "$TELEWEB_DIR"/*.tmp.* "$TELEWEB_DIR"/.*.tmp
     mkdir -p "$TELEWEB_DIR" 2>/dev/null
     echo "$cur_boot" > "$BOOT_ID_FILE"
     chmod 0600 "$BOOT_ID_FILE" 2>/dev/null
@@ -503,8 +503,8 @@ rotate_log_file() {
   # 512 KB = 524288 bytes
   if [ "$sz" -gt 524288 ]; then
     local tmp="$f.tmp.$$"
-    if tail -n 1000 "$f" > "$tmp" 2>/dev/null; then
-      cp -f "$tmp" "$f" 2>/dev/null || :
+    if tail -c 262144 "$f" > "$tmp" 2>/dev/null || tail -n 1000 "$f" > "$tmp" 2>/dev/null; then
+      cat "$tmp" > "$f" 2>/dev/null || :
     fi
     rm -f "$tmp" 2>/dev/null
   fi
@@ -578,7 +578,7 @@ mobile_net_renew() {
     local lpid=""
     read -r lpid < "$lock/pid" 2>/dev/null || true
     lpid="${lpid%"$_TELEWEB_CR"}"
-    if [ -n "$lpid" ] && { proc_matches "$lpid" "action.sh" || proc_matches "$lpid" "teleweb"; }; then
+    if [ -n "$lpid" ] && { proc_matches "$lpid" "action.sh" || proc_matches "$lpid" "net-renew"; }; then
       echo "[!] Операция обновления IP уже выполняется другим процессом."
       return 1
     fi
