@@ -35,9 +35,24 @@ run_with_timeout() {
   fi
 }
 
+_TELEWEB_CR="$(printf '\r')"
+
+read_trimmed_line() {
+  local f="$1" line=""
+  [ -f "$f" ] || return 1
+  read -r line < "$f" 2>/dev/null || [ -n "$line" ] || return 1
+  line="${line%"$_TELEWEB_CR"}"
+  line="${line#"${line%%[! 	]*}"}"
+  line="${line%"${line##*[! 	]}"}"
+  printf '%s' "$line"
+}
+
 is_module_enabled() {
   [ ! -f "$TELEWEB_DIR/enabled" ] && return 0
-  [ "$(cat "$TELEWEB_DIR/enabled" 2>/dev/null | tr -d '\r\n ')" != "0" ]
+  local v=""
+  read -r v < "$TELEWEB_DIR/enabled" 2>/dev/null || true
+  v="${v%"$_TELEWEB_CR"}"
+  [ "$v" != "0" ]
 }
 
 # Verify if a given PID matches the expected executable/script
@@ -51,8 +66,9 @@ proc_matches() {
 # Return verified PID of running supervisor
 supervisor_pid() {
   if [ -f "$SUP_PID_FILE" ]; then
-    local p
-    p="$(cat "$SUP_PID_FILE" 2>/dev/null | tr -d '\r\n ')"
+    local p=""
+    read -r p < "$SUP_PID_FILE" 2>/dev/null || true
+    p="${p%"$_TELEWEB_CR"}"
     if proc_matches "$p" "service.sh"; then
       echo "$p"
       return 0
@@ -71,8 +87,9 @@ acquire_supervisor_lock() {
       echo $$ > "$SUP_PID_FILE"
       return 0
     fi
-    local lp
-    lp="$(cat "$LOCK_DIR/pid" 2>/dev/null | tr -d '\r\n ')"
+    local lp=""
+    read -r lp < "$LOCK_DIR/pid" 2>/dev/null || true
+    lp="${lp%"$_TELEWEB_CR"}"
     if [ -n "$lp" ] && proc_matches "$lp" "service.sh"; then
       return 1
     fi
@@ -99,10 +116,14 @@ release_supervisor_lock() {
 reset_stale_boot_state() {
   local cur_boot=""
   if [ -f "/proc/sys/kernel/random/boot_id" ]; then
-    cur_boot="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n ')"
+    read -r cur_boot < /proc/sys/kernel/random/boot_id 2>/dev/null || true
+    cur_boot="${cur_boot%"$_TELEWEB_CR"}"
   fi
   local old_boot=""
-  [ -f "$BOOT_ID_FILE" ] && old_boot="$(cat "$BOOT_ID_FILE" 2>/dev/null | tr -d '\r\n ')"
+  if [ -f "$BOOT_ID_FILE" ]; then
+    read -r old_boot < "$BOOT_ID_FILE" 2>/dev/null || true
+    old_boot="${old_boot%"$_TELEWEB_CR"}"
+  fi
 
   if [ -n "$cur_boot" ] && [ "$cur_boot" != "$old_boot" ]; then
     log_msg "INFO" "Обнаружен новый boot_id ($cur_boot != $old_boot). Сброс устаревших PID и блокировок..."
@@ -184,9 +205,15 @@ apply_susfs_hiding() {
   susfs_bin="$(find_susfs_bin)"
 
   # Apply standard system_file SELinux context to eliminate suspicious labels (e.g. magisk_file)
-  chcon -R u:object_r:system_file:s0 "$TELEWEB_DIR" 2>/dev/null || true
+  case "$(ls -Zd "$TELEWEB_DIR" 2>/dev/null)" in
+    *"u:object_r:system_file:s0"*) ;;
+    *) chcon -R u:object_r:system_file:s0 "$TELEWEB_DIR" 2>/dev/null || true ;;
+  esac
   if [ -d "$mod_path" ]; then
-    chcon -R u:object_r:system_file:s0 "$mod_path" 2>/dev/null || true
+    case "$(ls -Zd "$mod_path" 2>/dev/null)" in
+      *"u:object_r:system_file:s0"*) ;;
+      *) chcon -R u:object_r:system_file:s0 "$mod_path" 2>/dev/null || true ;;
+    esac
   fi
 
   [ -n "$susfs_bin" ] || return 0
@@ -235,8 +262,8 @@ notify_user() {
   local tag="${3:-teleweb_status}"
   if [ -x "/system/bin/cmd" ] || command -v cmd >/dev/null 2>&1; then
     # UID 2000 (shell) has permission to post system notifications without an APK
-    su -lp 2000 -c "cmd notification post -S bigtext -t '$title' '$tag' '$text'" >/dev/null 2>&1 || \
-      cmd notification post -S bigtext -t "$title" "$tag" "$text" >/dev/null 2>&1 || true
+    run_with_timeout 5 su -lp 2000 -c "cmd notification post -S bigtext -t '$title' '$tag' '$text'" >/dev/null 2>&1 || \
+      run_with_timeout 5 cmd notification post -S bigtext -t "$title" "$tag" "$text" >/dev/null 2>&1 || true
   fi
 }
 
@@ -336,9 +363,9 @@ check_latency() {
 bpf_tether_offload_detach() {
   local mode="${1:-boot}"
   if [ "$mode" != "tc_only" ]; then
-    if [ "$(settings get global tether_offload_disabled 2>/dev/null)" != "1" ]; then
-      settings put global tether_offload_disabled 1 2>/dev/null
-      device_config put tethering override_bpf_offload false 2>/dev/null
+    if [ "$(run_with_timeout 5 settings get global tether_offload_disabled 2>/dev/null)" != "1" ]; then
+      run_with_timeout 5 settings put global tether_offload_disabled 1 2>/dev/null
+      run_with_timeout 5 device_config put tethering override_bpf_offload false 2>/dev/null
     fi
   fi
 
@@ -371,9 +398,9 @@ bpf_tether_offload_detach() {
     esac
     local out
     if [ "$tc_busybox" = "1" ]; then
-      out="$("$tc_bin" tc filter show dev "$d" ingress 2>/dev/null)"
+      out="$(run_with_timeout 5 "$tc_bin" tc filter show dev "$d" ingress 2>/dev/null)"
     else
-      out="$("$tc_bin" filter show dev "$d" ingress 2>/dev/null)"
+      out="$(run_with_timeout 5 "$tc_bin" filter show dev "$d" ingress 2>/dev/null)"
     fi
     case "$out" in
       *schedcls_tether_*)
@@ -382,9 +409,9 @@ bpf_tether_offload_detach() {
             for (i = 1; i < NF; i++) { if ($i == "protocol") p = $(i+1); if ($i == "pref") r = $(i+1) }
             if (p != "" && r != "") print p ":" r }' 2>/dev/null | sort -u); do
           if [ "$tc_busybox" = "1" ]; then
-            "$tc_bin" tc filter del dev "$d" ingress protocol "${spec%%:*}" pref "${spec#*:}" 2>/dev/null
+            run_with_timeout 5 "$tc_bin" tc filter del dev "$d" ingress protocol "${spec%%:*}" pref "${spec#*:}" 2>/dev/null
           else
-            "$tc_bin" filter del dev "$d" ingress protocol "${spec%%:*}" pref "${spec#*:}" 2>/dev/null
+            run_with_timeout 5 "$tc_bin" filter del dev "$d" ingress protocol "${spec%%:*}" pref "${spec#*:}" 2>/dev/null
           fi
         done
         ;;
@@ -497,9 +524,13 @@ restore_rat_from_backup() {
   if [ ! -f "/system/bin/cmd" ] && ! command -v cmd >/dev/null 2>&1; then
     return 1
   fi
-  local slot orig_types
-  slot="$(sed -n '1p' "$rb" 2>/dev/null | tr -d '\r\n ')"
-  orig_types="$(sed -n '2p' "$rb" 2>/dev/null | tr -d '\r\n')"
+  local slot="" orig_types=""
+  {
+    read -r slot || true
+    read -r orig_types || true
+  } < "$rb" 2>/dev/null
+  slot="${slot%"$_TELEWEB_CR"}"
+  orig_types="${orig_types%"$_TELEWEB_CR"}"
   [ -n "$slot" ] || slot="0"
   if [ -z "$orig_types" ]; then
     rm -f "$rb"
@@ -507,8 +538,8 @@ restore_rat_from_backup() {
   fi
   local count=0 cur
   while [ "$count" -lt 6 ]; do
-    cmd phone set-allowed-network-types-for-users -s "$slot" "$orig_types" >/dev/null 2>&1
-    cur="$(cmd phone get-allowed-network-types-for-users -s "$slot" 2>/dev/null)"
+    run_with_timeout 5 cmd phone set-allowed-network-types-for-users -s "$slot" "$orig_types" >/dev/null 2>&1
+    cur="$(run_with_timeout 5 cmd phone get-allowed-network-types-for-users -s "$slot" 2>/dev/null)"
     if [ "$cur" = "$orig_types" ]; then
       rm -f "$rb"
       return 0
@@ -537,19 +568,32 @@ mobile_net_renew() {
   mkdir -p "$TELEWEB_DIR" 2>/dev/null
 
   # Clean stale lock left behind if a previous invocation died or left an empty lock
-  if [ -d "$lock" ]; then
-    local lpid
-    lpid="$(cat "$lock/pid" 2>/dev/null | tr -d '\r\n ')"
-    if [ -z "$lpid" ] || [ ! -d "/proc/$lpid" ]; then
-      rm -rf "$lock" 2>/dev/null || true
+  local acquired=0 li=0
+  while [ "$li" -lt 3 ]; do
+    if mkdir "$lock" 2>/dev/null; then
+      echo $$ > "$lock/pid"
+      acquired=1
+      break
     fi
-  fi
-
-  if ! mkdir "$lock" 2>/dev/null; then
+    local lpid=""
+    read -r lpid < "$lock/pid" 2>/dev/null || true
+    lpid="${lpid%"$_TELEWEB_CR"}"
+    if [ -n "$lpid" ] && { proc_matches "$lpid" "action.sh" || proc_matches "$lpid" "teleweb"; }; then
+      echo "[!] Операция обновления IP уже выполняется другим процессом."
+      return 1
+    fi
+    if [ -z "$lpid" ] && [ "$li" -eq 0 ]; then
+      li=$((li + 1))
+      sleep 1
+      continue
+    fi
+    rm -rf "$lock" 2>/dev/null || true
+    li=$((li + 1))
+  done
+  if [ "$acquired" -ne 1 ]; then
     echo "[!] Операция обновления IP уже выполняется другим процессом."
     return 1
   fi
-  echo $$ > "$lock/pid"
 
   # Run inside a subshell so EXIT/INT/TERM trap stays scoped and never overwrites caller traps.
   (
@@ -557,15 +601,15 @@ mobile_net_renew() {
 
     # Determine active data sub-id / slot
     local sub=""
-    sub="$(dumpsys connectivity 2>/dev/null | grep -E "SubscriptionIds: " | head -n 1 | sed -n 's/.*SubscriptionIds: {\([0-9][0-9]*\)}.*/\1/p')"
+    sub="$(run_with_timeout 8 dumpsys connectivity 2>/dev/null | grep -E "SubscriptionIds: " | head -n 1 | sed -n 's/.*SubscriptionIds: {\([0-9][0-9]*\)}.*/\1/p')"
     if [ -z "$sub" ]; then
-      sub="$(settings get global multi_sim_data_call 2>/dev/null | tr -d '\r\n ')"
+      sub="$(run_with_timeout 5 settings get global multi_sim_data_call 2>/dev/null | tr -d '\r\n ')"
     fi
     case "$sub" in
       ""|null|*[!0-9]*) sub="" ;;
     esac
     local sims
-    sims="$(content query --uri content://telephony/siminfo --projection _id:sim_id 2>/dev/null)"
+    sims="$(run_with_timeout 8 content query --uri content://telephony/siminfo --projection _id:sim_id 2>/dev/null)"
     local slot=""
     if [ -n "$sub" ]; then
       slot="$(echo "$sims" | sed -n "s/.*[ ]_id=$sub, sim_id=\([0-9][0-9]*\).*/\1/p" | head -n 1)"
@@ -576,7 +620,7 @@ mobile_net_renew() {
 
     echo "Определение параметров мобильной сети (SIM slot $slot)..."
     local orig_types
-    orig_types="$(cmd phone get-allowed-network-types-for-users -s "$slot" 2>/dev/null)"
+    orig_types="$(run_with_timeout 5 cmd phone get-allowed-network-types-for-users -s "$slot" 2>/dev/null)"
     if [ -z "$orig_types" ]; then
       echo "[!] Не удалось получить текущий профиль сети для SIM $slot."
       exit 1
@@ -587,8 +631,8 @@ mobile_net_renew() {
     echo "$orig_types" >> "$rb"
 
     echo "Временное переключение на 2G/GSM для сброса сотовой сессии..."
-    cmd phone set-allowed-network-types-for-users -s "$slot" 32768 >/dev/null 2>&1 || \
-      cmd phone set-allowed-network-types-for-users -s "$slot" "GSM|GPRS|EDGE" >/dev/null 2>&1
+    run_with_timeout 5 cmd phone set-allowed-network-types-for-users -s "$slot" 32768 >/dev/null 2>&1 || \
+      run_with_timeout 5 cmd phone set-allowed-network-types-for-users -s "$slot" "GSM|GPRS|EDGE" >/dev/null 2>&1
 
     sleep 3
 

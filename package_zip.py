@@ -142,7 +142,7 @@ def make_zip():
 
     props = get_module_prop()
     mod_id = props.get("id", "teleweb")
-    version = props.get("version", "v2.1.48-multiarch")
+    version = props.get("version", "v0.2.2-multiarch")
     
     if not version.startswith("v"):
         version = f"v{version}"
