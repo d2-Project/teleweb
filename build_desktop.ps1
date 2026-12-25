@@ -1,5 +1,5 @@
-﻿# TeleWEB Windows build script.
-# Windows: amd64/386/arm64 — standalone tgws.exe (WinUI 3 GUI + embedded WinDivert driver).
+# TeleWEB Windows build script.
+# Windows: amd64/386/arm64 — standalone tgws.exe (Fluent/Gio native GUI + embedded WinDivert driver).
 # Produces packages under dist/.
 $ErrorActionPreference = "Stop"
 
@@ -15,12 +15,13 @@ function Build-Target([string]$goos, [string]$goarch, [string]$outFile, [string]
     $env:CGO_ENABLED = "0"
     $env:GOOS = $goos
     $env:GOARCH = $goarch
+    $AppVer = (git describe --tags --always 2>$null); if (-not $AppVer) { $AppVer = "dev" }
     $ldflags = "-s -w"
     if ($goos -eq "windows" -and $tags -match "nativegui") {
         # GUI subsystem: double-clicking opens the window without a console
         # behind it. CLI output still works, because startConsole attaches the
         # process to the console it was launched from.
-        $ldflags += " -H=windowsgui"
+        $ldflags += " -H=windowsgui -X main.appVersion=$AppVer"
     }
     $buildArgs = @("build", "-trimpath", "-ldflags", $ldflags)
     if ($tags -ne "") { $buildArgs += @("-tags", $tags) }

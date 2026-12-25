@@ -42,6 +42,7 @@ jobs:
           set -eu
           [ -f icon.png ] && cp -f icon.png src/app_icon.png
           mkdir -p dist
+          app_ver=$(git describe --tags --always 2>/dev/null || echo "dev")
           for spec in "amd64:1" "386:1" "arm64:0"; do
             arch=${spec%%:*}
             drv=${spec##*:}
@@ -49,7 +50,7 @@ jobs:
             dir="dist/$pkg"
             rm -rf "$dir"
             mkdir -p "$dir"
-            (cd src && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath -ldflags "-s -w -H=windowsgui" -tags nativegui -o "../$dir/tgws.exe" .)
+            (cd src && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath -ldflags "-s -w -H=windowsgui -X main.appVersion=${app_ver}" -tags nativegui -o "../$dir/tgws.exe" .)
             if [ "$drv" = "1" ]; then
               cp -f src/drivers/"$arch"/* "$dir"/
               cp -f src/drivers/LICENSE "$dir"/WinDivert-LICENSE.txt

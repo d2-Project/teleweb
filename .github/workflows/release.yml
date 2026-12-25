@@ -128,7 +128,7 @@ jobs:
             pkg="teleweb-windows-$arch"
             dir="dist-win/$pkg"
             mkdir -p "$dir"
-            (cd src && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath -ldflags "-s -w -H=windowsgui" -tags nativegui -o "../$dir/tgws.exe" .)
+            (cd src && CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath -ldflags "-s -w -H=windowsgui -X main.appVersion=${TAG}" -tags nativegui -o "../$dir/tgws.exe" .)
             if [ "$drv" = "1" ]; then
               cp -f src/drivers/"$arch"/* "$dir"/
               cp -f src/drivers/LICENSE "$dir"/WinDivert-LICENSE.txt
