@@ -231,7 +231,7 @@ func (p *WsPool) Get(dc int, isMedia bool, isTest bool) *wsConn {
 				dropped = true
 				continue
 			}
-			if entry.isStaleOrBlocked(isMedia, now) || (entry.ws.r != nil && entry.ws.r.Buffered() > 0) || !isPoolConnAlive(entry.ws.conn) {
+			if entry.isStaleOrBlocked(isMedia, now) || (entry.ws.r != nil && entry.ws.r.Buffered() > 0) || (now.Sub(entry.createdAt) >= 3*time.Second && !isPoolConnAlive(entry.ws.conn)) {
 				_ = entry.ws.Close()
 				dropped = true
 				continue

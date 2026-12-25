@@ -22,22 +22,26 @@ import (
 
 func TestDoHCacheEvictionIgnoresExpiredEntries(t *testing.T) {
 	saved := map[any]any{}
+	savedCount := dohCacheCount.Load()
 	dohCache.Range(func(k, v any) bool {
 		saved[k] = v
 		dohCache.Delete(k)
 		return true
 	})
+	dohCacheCount.Store(0)
 	t.Cleanup(func() {
 		dohCache.Range(func(k, _ any) bool { dohCache.Delete(k); return true })
 		for k, v := range saved {
 			dohCache.Store(k, v)
 		}
+		dohCacheCount.Store(savedCount)
 	})
 	for i := 0; i < 300; i++ {
 		dohCache.Store(fmt.Sprint(i), dohCacheEntry{expires: time.Now().Add(-time.Hour)})
 	}
 	fresh := dohCacheEntry{expires: time.Now().Add(time.Hour)}
 	dohCache.Store("fresh", fresh)
+	dohCacheCount.Store(301)
 	storeDoHCache("new", fresh)
 	if _, ok := dohCache.Load("fresh"); !ok {
 		t.Fatal("fresh DNS entry evicted because expired entries inflated the count")

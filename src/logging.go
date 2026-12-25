@@ -7,14 +7,27 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
+var (
+	logSuppressStderr     atomic.Bool
+	cachedRuntimeVerOnce  sync.Once
+	cachedRuntimeVerValue string
+)
+
+func shouldMirrorLogStderr() bool {
+	return logFile == nil || !logSuppressStderr.Load()
+}
+
 func flushRepeatLocked(now time.Time) {
 	if repeatLogCount > 0 {
 		repeatMsg := now.Format("2006/01/02 15:04:05 ") + fmt.Sprintf("[last message repeated %d times]", repeatLogCount)
-		fmt.Fprintln(os.Stderr, repeatMsg)
+		if shouldMirrorLogStderr() {
+			fmt.Fprintln(os.Stderr, repeatMsg)
+		}
 		if logFile != nil {
 			_, _ = fmt.Fprintln(logFile, repeatMsg)
 			logWrites++
@@ -54,13 +67,15 @@ func logf(format string, a ...any) {
 	lastRepeatLog = now
 
 	msg := now.Format("2006/01/02 15:04:05 ") + raw
-	fmt.Fprintln(os.Stderr, msg)
 	if logFile == nil {
 		ensureDir()
 		f, err := os.OpenFile(path("tgws.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		if err == nil {
 			logFile = f
 		}
+	}
+	if shouldMirrorLogStderr() {
+		fmt.Fprintln(os.Stderr, msg)
 	}
 	if logFile != nil {
 		_, _ = fmt.Fprintln(logFile, msg)
@@ -95,7 +110,7 @@ func rotateLogFile() {
 	if err != nil || info.Size() <= 2*keepSize {
 		return
 	}
-	tail, ok := readLogTailBytes(path("tgws.log"), keepSize)
+	tail, ok := readLogTailBytes(f.Name(), keepSize)
 	if !ok || len(tail) == 0 {
 		return
 	}
@@ -158,10 +173,14 @@ func trimLogFileIfLarge(file string, keepSize int64) {
 }
 
 func runtimeVersion() string {
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		return bi.GoVersion
-	}
-	return "unknown"
+	cachedRuntimeVerOnce.Do(func() {
+		if bi, ok := debug.ReadBuildInfo(); ok {
+			cachedRuntimeVerValue = bi.GoVersion
+		} else {
+			cachedRuntimeVerValue = "unknown"
+		}
+	})
+	return cachedRuntimeVerValue
 }
 
 func logStack(prefix string) {
