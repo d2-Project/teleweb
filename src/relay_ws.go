@@ -29,18 +29,32 @@ func setConnSockOpts(conn net.Conn) {
 		SetReadBuffer(int) error
 		SetWriteBuffer(int) error
 	}
-	if tc, ok := conn.(tcpConnSetter); ok {
-		_ = tc.SetNoDelay(true)
-		_ = tc.SetReadBuffer(256 * 1024)
-		_ = tc.SetWriteBuffer(256 * 1024)
-	}
 	type tcpKeepAliveSetter interface {
 		SetKeepAlive(bool) error
 		SetKeepAlivePeriod(time.Duration) error
 	}
-	if tk, ok := conn.(tcpKeepAliveSetter); ok {
-		_ = tk.SetKeepAlive(true)
-		_ = tk.SetKeepAlivePeriod(30 * time.Second)
+	type unwrapper interface {
+		Unwrap() net.Conn
+	}
+	for curr := conn; curr != nil; {
+		if tc, ok := curr.(tcpConnSetter); ok {
+			_ = tc.SetNoDelay(true)
+			_ = tc.SetReadBuffer(256 * 1024)
+			_ = tc.SetWriteBuffer(256 * 1024)
+		}
+		if tk, ok := curr.(tcpKeepAliveSetter); ok {
+			_ = tk.SetKeepAlive(true)
+			_ = tk.SetKeepAlivePeriod(30 * time.Second)
+		}
+		u, ok := curr.(unwrapper)
+		if !ok {
+			break
+		}
+		next := u.Unwrap()
+		if next == curr {
+			break
+		}
+		curr = next
 	}
 }
 
@@ -829,12 +843,16 @@ func pipeWSTunnelWithInit(c net.Conn, ws *wsConn, init []byte, initInfo mtprotoI
 	defer closeBoth()
 	var lastActivity atomic.Int64
 	lastActivity.Store(time.Now().UnixNano())
-	// A WebSocket has no half-close: once one side is done the session ends,
-	// so this relay keeps the plain closeBoth semantics.
-	go startIdleWatchdog(stopIdle, &lastActivity, func() {
-		logf("conn #%d DC%d closed due to idle timeout (5m)", id, dc)
-		closeBoth()
-	})
+	// Idle timeout is checked inside the single relay watchdog goroutine below
+	// (avoiding a second goroutine + ticker per active WebSocket tunnel).
+	checkIdle := func() bool {
+		if time.Since(time.Unix(0, lastActivity.Load())) > 5*time.Minute {
+			logf("conn #%d DC%d closed due to idle timeout (5m)", id, dc)
+			closeBoth()
+			return true
+		}
+		return false
+	}
 
 	var (
 		upStateMu          sync.Mutex
@@ -966,6 +984,9 @@ func pipeWSTunnelWithInit(c net.Conn, ws *wsConn, init []byte, initInfo mtprotoI
 			stallDur = mediaStallTimeout
 		}
 		go watchRelayStall(stopIdle, stallDur/4, func() bool {
+			if checkIdle() {
+				return true
+			}
 			upStateMu.Lock()
 			now := time.Now().UnixNano()
 			stalled := progress.stalled(now, stallDur)
@@ -988,6 +1009,9 @@ func pipeWSTunnelWithInit(c net.Conn, ws *wsConn, init []byte, initInfo mtprotoI
 		})
 	} else if ws != nil && ws.isWorker {
 		go watchRelayStall(stopIdle, stallClose/8, func() bool {
+			if checkIdle() {
+				return true
+			}
 			if !stalled() {
 				return false
 			}
@@ -1000,6 +1024,9 @@ func pipeWSTunnelWithInit(c net.Conn, ws *wsConn, init []byte, initInfo mtprotoI
 		})
 	} else if frontDur := getFrontChatResponseTimeout(); frontDur > 0 {
 		go watchRelayStall(stopIdle, frontDur/8, func() bool {
+			if checkIdle() {
+				return true
+			}
 			pending, _, sentAt, _ := pendingUpSnapshot()
 			if pending <= 0 || sentAt <= 0 || time.Since(time.Unix(0, sentAt)) < frontDur {
 				return false
@@ -1011,6 +1038,11 @@ func pipeWSTunnelWithInit(c net.Conn, ws *wsConn, init []byte, initInfo mtprotoI
 			}
 			closeBoth()
 			return true
+		})
+	} else {
+		go startIdleWatchdog(stopIdle, &lastActivity, func() {
+			logf("conn #%d DC%d closed due to idle timeout (5m)", id, dc)
+			closeBoth()
 		})
 	}
 

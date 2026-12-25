@@ -570,6 +570,14 @@ func TestIPv6RulesInstalledTracking(t *testing.T) {
 }
 
 func TestExecuteAPICommand_CFTest(t *testing.T) {
+	origDir := getBaseDir()
+	setBaseDir(t.TempDir())
+	t.Cleanup(func() { setBaseDir(origDir) })
+	invalidateCfgFileCache("doh_enabled")
+	t.Cleanup(func() { invalidateCfgFileCache("doh_enabled") })
+	if err := writeDoHEnabled(false); err != nil {
+		t.Fatal(err)
+	}
 	resetDoHOutage()
 	t.Cleanup(func() {
 		dohCache.Delete("kws2.127.0.0.1.invalid")

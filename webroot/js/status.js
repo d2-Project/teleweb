@@ -6,6 +6,14 @@ let appsListSignature = "";
 let lastLogRendered = null;
 let statusPollCount = 0;
 
+function setTextIfChanged(el, text) {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+
+function setClassIfChanged(el, cls) {
+  if (el && el.className !== cls) el.className = cls;
+}
+
 // UI Rendering
 function render() {
   const activePage = typeof currentPage === "string" ? currentPage : "control";
@@ -15,10 +23,10 @@ function render() {
     const heroState = $("hero-state");
     const heroSub = $("hero-sub");
     const heroToggleLabel = $("hero-toggle-label");
-    if (heroCard) heroCard.className = "hero";
-    if (heroState) heroState.textContent = "Опрос службы…";
-    if (heroSub) heroSub.textContent = "Соединение с демоном tgws…";
-    if (heroToggleLabel) heroToggleLabel.textContent = "Запустить";
+    setClassIfChanged(heroCard, "hero");
+    setTextIfChanged(heroState, "Опрос службы…");
+    setTextIfChanged(heroSub, "Соединение с демоном tgws…");
+    setTextIfChanged(heroToggleLabel, "Запустить");
     return;
   }
 
@@ -33,54 +41,54 @@ function render() {
     const on = !!state.enabled;
     const running = !!state.running;
 
-    heroCard.className = "hero";
-
     // Detected telegram clients
     const apps = (state.apps || []).map(a => a.name).filter((v, i, arr) => arr.indexOf(v) === i);
     const appLabel = apps.length ? " · " + apps.join(", ") : "";
 
+    let heroCls = "hero";
     if (!on) {
-      heroState.textContent = "Обход выключен";
-      heroSub.textContent = "Нажмите «Запустить» для активации WSS обхода";
-      heroToggleLabel.textContent = "Запустить";
+      setTextIfChanged(heroState, "Обход выключен");
+      setTextIfChanged(heroSub, "Нажмите «Запустить» для активации WSS обхода");
+      setTextIfChanged(heroToggleLabel, "Запустить");
     } else if (!running) {
-      heroState.textContent = "Служба не запущена";
-      heroSub.textContent = "Перехватчик tgws остановлен в системе";
-      heroCard.classList.add("bad");
-      heroToggleLabel.textContent = "Запустить";
+      setTextIfChanged(heroState, "Служба не запущена");
+      setTextIfChanged(heroSub, "Перехватчик tgws остановлен в системе");
+      heroCls = "hero bad";
+      setTextIfChanged(heroToggleLabel, "Запустить");
     } else if ((state.ws || 0) > 0) {
-      heroState.textContent = "WebSocket активен";
-      heroSub.textContent = "DC1–DC5 · CDN203 в эфире" + appLabel;
-      heroCard.classList.add("running");
-      heroToggleLabel.textContent = "Остановить";
+      setTextIfChanged(heroState, "WebSocket активен");
+      setTextIfChanged(heroSub, "DC1–DC5 · CDN203 в эфире" + appLabel);
+      heroCls = "hero running";
+      setTextIfChanged(heroToggleLabel, "Остановить");
     } else if ((state.fail || 0) > 0) {
-      heroState.textContent = "Ошибки соединения";
-      heroSub.textContent = "Перехват активен, сбои подключения к Cloudflare";
-      heroCard.classList.add("bad");
-      heroToggleLabel.textContent = "Остановить";
+      setTextIfChanged(heroState, "Ошибки соединения");
+      setTextIfChanged(heroSub, "Перехват активен, сбои подключения к Cloudflare");
+      heroCls = "hero bad";
+      setTextIfChanged(heroToggleLabel, "Остановить");
     } else {
-      heroState.textContent = "Ожидание трафика";
-      heroSub.textContent = "Перехват активен · откройте Telegram" + appLabel;
-      heroCard.classList.add("running");
-      heroToggleLabel.textContent = "Остановить";
+      setTextIfChanged(heroState, "Ожидание трафика");
+      setTextIfChanged(heroSub, "Перехват активен · откройте Telegram" + appLabel);
+      heroCls = "hero running";
+      setTextIfChanged(heroToggleLabel, "Остановить");
     }
+    setClassIfChanged(heroCard, heroCls);
 
     // Quick stats
-    $("stat-active").textContent = String(state.active || 0);
-    $("stat-mem").textContent = formatBytes(state.memNowBytes || 0);
-    if ($("stat-peak")) $("stat-peak").textContent = formatBytes(state.memPeakBytes || 0);
+    setTextIfChanged($("stat-active"), String(state.active || 0));
+    setTextIfChanged($("stat-mem"), formatBytes(state.memNowBytes || 0));
+    setTextIfChanged($("stat-peak"), formatBytes(state.memPeakBytes || 0));
     // DC Matrix
     const dc = state.dc || {};
     DCS.forEach(([id]) => {
       const el = $("dc" + id);
       if (!el) return;
       const n = dc[id] || 0;
-      el.querySelector("em").textContent = String(n);
+      setTextIfChanged(el.querySelector("em"), String(n));
       el.classList.toggle("live", n > 0);
     });
 
-    $("meta-active").textContent = String(state.active || 0);
-    $("meta-ws").textContent = String(state.ws || 0);
+    setTextIfChanged($("meta-active"), String(state.active || 0));
+    setTextIfChanged($("meta-ws"), String(state.ws || 0));
 
     // Telegram Apps List — rebuilt only when the app set actually changes:
     // avoid JSON-serializing large base64 icons on every 3s poll tick.

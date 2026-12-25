@@ -50,9 +50,19 @@ fi
 HAD_EXISTING_STATE=0
 [ -d /data/adb/teleweb ] && HAD_EXISTING_STATE=1
 
+_run_to() {
+  local secs="$1"
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+  else
+    "$@"
+  fi
+}
+
 # Smoke test binary on target kernel
 ui_print "- Проверка совместимости бинарника (smoke test)..."
-if ! "$MODPATH/bin/tgws" status >/dev/null 2>&1; then
+if ! _run_to 10 "$MODPATH/bin/tgws" status >/dev/null 2>&1; then
   abort "! Ошибка: бинарник tgws не запускается на этом ядре ($ABI)!"
 fi
 ui_print "  [OK] Бинарник успешно проверен"
@@ -105,7 +115,10 @@ done
 # Stop previous supervisor and daemon before upgrading so ensure loop cannot respawn old binary
 export TELEWEB_DIR=/data/adb/teleweb
 if [ -f "$TELEWEB_DIR/supervisor.pid" ]; then
-  OLD_SPID=$(cat "$TELEWEB_DIR/supervisor.pid" 2>/dev/null | tr -d '\r\n ')
+  _CR="$(printf '\r')"
+  OLD_SPID=""
+  read -r OLD_SPID < "$TELEWEB_DIR/supervisor.pid" 2>/dev/null || true
+  OLD_SPID="${OLD_SPID%"$_CR"}"
   if [ -n "$OLD_SPID" ] && [ -d "/proc/$OLD_SPID" ] && grep -a -q "service.sh" "/proc/$OLD_SPID/cmdline" 2>/dev/null; then
     kill "$OLD_SPID" >/dev/null 2>&1 || true
     sleep 1
@@ -114,7 +127,7 @@ if [ -f "$TELEWEB_DIR/supervisor.pid" ]; then
   rm -rf "$TELEWEB_DIR/supervisor.lock" "$TELEWEB_DIR/supervisor.pid" 2>/dev/null || true
 fi
 if [ -x "/data/adb/modules/teleweb/bin/tgws" ]; then
-  /data/adb/modules/teleweb/bin/tgws stop >/dev/null 2>&1 || true
+  _run_to 10 /data/adb/modules/teleweb/bin/tgws stop >/dev/null 2>&1 || true
 fi
 
 # Reset module.prop description to base on install

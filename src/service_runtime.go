@@ -481,20 +481,6 @@ func daemonHealthy() bool {
 	return serverListening()
 }
 
-// waitForListener polls the kernel socket table until the daemon's listen
-// port appears. REDIRECT rules must only be installed after this returns
-// true: rules pointing at a not-yet-listening port blackhole Telegram traffic.
-func waitForListener(timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for !serverListening() {
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return true
-}
-
 func waitForListenerOrError(timeout time.Duration, checkListening, checkAlive func() bool) error {
 	deadline := time.Now().Add(timeout)
 	for {

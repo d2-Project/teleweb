@@ -13,8 +13,13 @@ func TestCFDomainsUpdater_SuccessImmediately(t *testing.T) {
 	defer cancel()
 
 	var attempts atomic.Int32
+	attemptCh := make(chan int32, 8)
 	mockRefresh := func(ctx context.Context) error {
-		attempts.Add(1)
+		n := attempts.Add(1)
+		select {
+		case attemptCh <- n:
+		default:
+		}
 		return nil
 	}
 
@@ -25,14 +30,22 @@ func TestCFDomainsUpdater_SuccessImmediately(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(25 * time.Millisecond)
-	if attempts.Load() != 1 {
-		t.Fatalf("expected 1 attempt after initial delay, got %d", attempts.Load())
+	select {
+	case n := <-attemptCh:
+		if n != 1 {
+			t.Fatalf("expected first attempt to be 1, got %d", n)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("timed out waiting for initial updater attempt")
 	}
 
-	time.Sleep(40 * time.Millisecond)
-	if attempts.Load() < 2 {
-		t.Fatalf("expected >= 2 attempts after steady tick, got %d", attempts.Load())
+	select {
+	case n := <-attemptCh:
+		if n < 2 {
+			t.Fatalf("expected second attempt >= 2, got %d", n)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("timed out waiting for steady tick updater attempt")
 	}
 
 	cancel()
@@ -48,9 +61,15 @@ func TestCFDomainsUpdater_EarlyBootRetry(t *testing.T) {
 	defer cancel()
 
 	var attempts atomic.Int32
+	reachedThree := make(chan struct{})
 	mockRefresh := func(ctx context.Context) error {
 		if attempts.Add(1) < 3 {
 			return errors.New("simulated network not ready")
+		}
+		select {
+		case <-reachedThree:
+		default:
+			close(reachedThree)
 		}
 		return nil
 	}
@@ -63,13 +82,15 @@ func TestCFDomainsUpdater_EarlyBootRetry(t *testing.T) {
 		maxRetry := 200 * time.Millisecond
 		steadyInterval := 500 * time.Millisecond
 
-		// Test logic: run with short context
 		runCFDomainsUpdater(ctx, mockRefresh, initialDelay, initialRetry, maxRetry, steadyInterval)
 		close(done)
 	}()
 
-	// Wait enough for initial + 2 retries
-	time.Sleep(80 * time.Millisecond)
+	select {
+	case <-reachedThree:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("timed out waiting for 3 retry attempts, got %d", attempts.Load())
+	}
 	cancel()
 
 	select {
