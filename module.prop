@@ -1,7 +1,7 @@
 id=teleweb
 name=TeleWEB
-version=v0.4.2
-versionCode=304
+version=v0.4.3
+versionCode=305
 author=deathwatcher
 description=Прозрачный WSS-транспорт для Telegram (DC1-DC5)
 updateJson=https://raw.githubusercontent.com/d2-Project/teleweb/master/update.json
