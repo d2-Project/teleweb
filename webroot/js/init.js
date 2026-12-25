@@ -75,10 +75,11 @@ try {
 } catch (e) {
   console.warn("TeleWEB init:", e);
 }
+const canPoll = () => (typeof hasBridge === "function" && hasBridge()) || (typeof hasDesktopBridge === "function" && hasDesktopBridge());
 refresh();
 let refreshTimer = null;
 function startRefreshPoll() {
-  if (refreshTimer === null) refreshTimer = setInterval(refresh, 3000);
+  if (refreshTimer === null && canPoll()) refreshTimer = setInterval(refresh, 3000);
 }
 function stopRefreshPoll() {
   if (refreshTimer !== null) {
