@@ -89,19 +89,19 @@ func recordListenError(port int, listenErr error) listenErrorInfo {
 	return info
 }
 
-func ensureServerUnlocked() error {
+func ensureServerUnlocked() (int, error) {
 	if pidAlive() {
-		return nil
+		return 0, nil
 	}
 	clearListenError()
 	self, e := os.Executable()
 	if e != nil {
-		return e
+		return 0, e
 	}
 	trimLogFileIfLarge(path("daemon.log"), 128*1024)
 	lf, e := os.OpenFile(path("daemon.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if e != nil {
-		return e
+		return 0, e
 	}
 	cmd := exec.Command(self, "serve")
 	cmd.Stdout = lf
@@ -110,11 +110,12 @@ func ensureServerUnlocked() error {
 	setDaemonProcAttr(cmd)
 	if e = cmd.Start(); e != nil {
 		lf.Close()
-		return e
+		return 0, e
 	}
+	pid := cmd.Process.Pid
 	_ = cmd.Process.Release()
 	_ = lf.Close()
-	return nil
+	return pid, nil
 }
 
 // procCgroupEntry describes one line from /proc/<pid>/cgroup. On Android,
@@ -396,8 +397,8 @@ func watchdogAlive() bool {
 func ensureWatchdogUnlocked() error {
 	if isAndroidRuntime() {
 		// On Android, serveWatchdogLoop runs inside `tgws serve`, avoiding a
-		// duplicate resident Go runtime process; remove any legacy watchdog pidfile.
-		_ = os.Remove(path("watchdog.pid"))
+		// duplicate resident Go runtime process; stop and remove any legacy watchdog.
+		stopWatchdogUnlocked()
 		return nil
 	}
 	if watchdogAlive() {
@@ -512,11 +513,18 @@ func waitForListenerOrError(timeout time.Duration, checkListening, checkAlive fu
 // Callers that need boot-specific retries or extra error cleanup do it
 // around this helper.
 func startRuntimeUnlocked(timeout time.Duration, retries int) error {
-	if err := ensureServerUnlocked(); err != nil {
+	spawnedPID, err := ensureServerUnlocked()
+	if err != nil {
 		return err
 	}
-	if err := waitForListenerOrError(timeout, serverListening, pidAlive); err != nil {
+	stopFailed := func() {
 		stopServerUnlocked()
+		if spawnedPID > 1 {
+			stopPID(spawnedPID)
+		}
+	}
+	if err := waitForListenerOrError(timeout, serverListening, pidAlive); err != nil {
+		stopFailed()
 		return err
 	}
 	var lastErr error
@@ -530,7 +538,7 @@ func startRuntimeUnlocked(timeout time.Duration, retries int) error {
 		}
 	}
 	if lastErr != nil {
-		stopServerUnlocked()
+		stopFailed()
 		return lastErr
 	}
 	protectTargetAppProcesses()

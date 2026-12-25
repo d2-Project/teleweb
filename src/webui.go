@@ -41,7 +41,7 @@ func cmdWebUI(addr string) {
 		Handler:           newWebUIHandler(static),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      45 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	if err := srv.ListenAndServe(); err != nil {
@@ -78,7 +78,7 @@ func newWebUIHandler(static http.Handler) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		out, err := executeAPIJSON(payload)
+		out, err := executeAPIJSONContext(r.Context(), payload)
 		w.Header().Set("Content-Type", "application/json")
 		if err != nil && len(out) == 0 {
 			errJSON, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})

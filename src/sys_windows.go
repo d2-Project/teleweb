@@ -79,6 +79,10 @@ func setCmdNoWindow(cmd *exec.Cmd) {
 	}
 }
 
+func setKillProcessGroup(cmd *exec.Cmd) {
+	setCmdNoWindow(cmd)
+}
+
 func setDaemonProcAttr(cmd *exec.Cmd) {
 	if cmd == nil {
 		return
