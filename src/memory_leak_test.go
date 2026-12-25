@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -417,6 +419,7 @@ func TestMemoryLeak_BoundedMaps_ProtectAndLearnedDCs(t *testing.T) {
 	if dcCount > learnedDCCap {
 		t.Fatalf("learnedDCs exceeded hard cap: got %d, max allowed %d", dcCount, learnedDCCap)
 	}
+	persistLearnedDCWG.Wait()
 	t.Logf("learnedDCs count after 500 valid Telegram IPs: %d (bound=%d)", dcCount, learnedDCCap)
 }
 
@@ -779,5 +782,213 @@ func BenchmarkEncodeAndEncryptH2Reply(b *testing.B) {
 		if ptr != nil && pool != nil {
 			pool.Put(ptr)
 		}
+	}
+}
+
+func TestQueuePersistLearnedDCs_NoGoroutineFanOut(t *testing.T) {
+	origBase := getBaseDir()
+	setBaseDir(t.TempDir())
+	t.Cleanup(func() {
+		persistLearnedDCWG.Wait()
+		setBaseDir(origBase)
+	})
+	persistLearnedDCWG.Wait()
+
+	learnedDCMu.Lock()
+	origDirty, origGen := learnedDCDirty, learnedDCGen
+	learnedDCMu.Unlock()
+	defer func() {
+		persistLearnedDCWG.Wait()
+		learnedDCMu.Lock()
+		learnedDCDirty, learnedDCGen = origDirty, origGen
+		learnedDCMu.Unlock()
+	}()
+
+	baseline := runtime.NumGoroutine()
+	peak := baseline
+	for i := 0; i < 200; i++ {
+		learnedDCMu.Lock()
+		learnedDCDirty = true
+		learnedDCGen++
+		learnedDCMu.Unlock()
+		queuePersistLearnedDCs()
+		if g := runtime.NumGoroutine(); g > peak {
+			peak = g
+		}
+	}
+	persistLearnedDCWG.Wait()
+	if peak > baseline+4 {
+		t.Fatalf("queuePersistLearnedDCs fanned out goroutines: baseline=%d peak=%d", baseline, peak)
+	}
+}
+
+func TestClearWorkerCooldownAndMapCaps(t *testing.T) {
+	// Save & restore workerCooldowns, workerStrikes, domainLastPoP, h2Success.
+	origCD := map[any]any{}
+	workerCooldowns.Range(func(k, v any) bool {
+		origCD[k] = v
+		workerCooldowns.Delete(k)
+		return true
+	})
+	defer func() {
+		workerCooldowns.Range(func(k, _ any) bool { workerCooldowns.Delete(k); return true })
+		for k, v := range origCD {
+			workerCooldowns.Store(k, v)
+		}
+	}()
+
+	workerStrikesMu.Lock()
+	origStrikes := workerStrikes
+	workerStrikes = map[string]workerStrikeState{}
+	workerStrikesMu.Unlock()
+	defer func() {
+		workerStrikesMu.Lock()
+		workerStrikes = origStrikes
+		workerStrikesMu.Unlock()
+	}()
+
+	origPoP := map[any]any{}
+	origPoPCount := domainLastPoPCount.Load()
+	domainLastPoP.Range(func(k, v any) bool {
+		origPoP[k] = v
+		domainLastPoP.Delete(k)
+		return true
+	})
+	domainLastPoPCount.Store(0)
+	defer func() {
+		domainLastPoP.Range(func(k, _ any) bool { domainLastPoP.Delete(k); return true })
+		for k, v := range origPoP {
+			domainLastPoP.Store(k, v)
+		}
+		domainLastPoPCount.Store(origPoPCount)
+	}()
+
+	host := "rotate-leak.workers.dev"
+	markWorkerCooldownDC(host, 2, 10*time.Minute)
+	recordWorkerStall(host, 4)
+	clearWorkerCooldown(host)
+	for _, dc := range []int{2, 4} {
+		if _, ok := workerCooldowns.Load(workerCooldownKey(host, dc)); ok {
+			t.Fatalf("clearWorkerCooldown left workerCooldowns key for dc%d", dc)
+		}
+		workerStrikesMu.Lock()
+		_, ok := workerStrikes[workerCooldownKey(host, dc)]
+		workerStrikesMu.Unlock()
+		if ok {
+			t.Fatalf("clearWorkerCooldown left workerStrikes key for dc%d", dc)
+		}
+	}
+
+	for i := 0; i < routeHealthCap+100; i++ {
+		h := fmt.Sprintf("cap-%d.workers.dev", i)
+		markWorkerCooldownDC(h, 2, 5*time.Minute)
+		recordWorkerStall(h, 2)
+		noteDomainPoP(fmt.Sprintf("kws2.pop-%d.example", i), "HEL")
+	}
+
+	cdCount := 0
+	workerCooldowns.Range(func(_, _ any) bool { cdCount++; return true })
+	if cdCount > routeHealthCap {
+		t.Fatalf("workerCooldowns exceeded cap: got %d max %d", cdCount, routeHealthCap)
+	}
+	workerStrikesMu.Lock()
+	stCount := len(workerStrikes)
+	workerStrikesMu.Unlock()
+	if stCount > routeHealthCap {
+		t.Fatalf("workerStrikes exceeded cap: got %d max %d", stCount, routeHealthCap)
+	}
+	popCount := 0
+	domainLastPoP.Range(func(_, _ any) bool { popCount++; return true })
+	if popCount > routeHealthCap {
+		t.Fatalf("domainLastPoP exceeded cap: got %d max %d", popCount, routeHealthCap)
+	}
+}
+
+func TestDoHCacheCountExactUnderConcurrency(t *testing.T) {
+	saved := map[any]any{}
+	savedCount := dohCacheCount.Load()
+	dohCache.Range(func(k, v any) bool {
+		saved[k] = v
+		dohCache.Delete(k)
+		return true
+	})
+	dohCacheCount.Store(0)
+	defer func() {
+		dohCache.Range(func(k, _ any) bool { dohCache.Delete(k); return true })
+		for k, v := range saved {
+			dohCache.Store(k, v)
+		}
+		dohCacheCount.Store(savedCount)
+	}()
+
+	var wg sync.WaitGroup
+	exp := time.Now().Add(time.Hour)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 80; i++ {
+				storeDoHCache(fmt.Sprintf("c-%d-%d.invalid", id, i), dohCacheEntry{expires: exp})
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	actual := 0
+	dohCache.Range(func(_, _ any) bool { actual++; return true })
+	if actual > 256 {
+		t.Fatalf("dohCache exceeded 256: actual=%d", actual)
+	}
+	if int(dohCacheCount.Load()) != actual {
+		t.Fatalf("dohCacheCount drifted: counter=%d actual=%d", dohCacheCount.Load(), actual)
+	}
+}
+
+func TestPopPacketsMode_DoesNotOverwriteBatchBeforeShrink(t *testing.T) {
+	f, clientStream := createFramerForTest(t)
+
+	// Build two valid packets (~132 KiB total to exceed 128 KiB shrink threshold)
+	// plus 2 trailing partial bytes so shrinkBuffers() compacts into storage.
+	makePkt := func(fill byte, payloadLen int) []byte {
+		words := payloadLen / 4
+		var hdr []byte
+		if words < 0x7f {
+			hdr = []byte{byte(words)}
+		} else {
+			hdr = []byte{0x7f, byte(words), byte(words >> 8), byte(words >> 16)}
+		}
+		plain := make([]byte, len(hdr)+payloadLen)
+		copy(plain, hdr)
+		for i := len(hdr); i < len(plain); i++ {
+			plain[i] = fill
+		}
+		enc := make([]byte, len(plain))
+		clientStream.XORKeyStream(enc, plain)
+		return enc
+	}
+	p1 := makePkt(0xAA, 132*1024)
+	p2 := makePkt(0xBB, 16)
+	tail := make([]byte, 2)
+	clientStream.XORKeyStream(tail, []byte{0x04, 0x00})
+	all := append(append(append([]byte(nil), p1...), p2...), tail...)
+
+	f.plain = append(f.plain, all...)
+	f.stream.XORKeyStream(f.plain, all)
+	f.raw = append(f.raw, all...)
+
+	want0 := append([]byte(nil), f.raw[:len(p1)]...)
+	frames, _, err := f.popPacketsMode(true, false)
+	if err != nil {
+		t.Fatalf("popPacketsMode: %v", err)
+	}
+	if len(frames) != 2 {
+		t.Fatalf("expected 2 frames, got %d", len(frames))
+	}
+	if !bytes.Equal(frames[0], want0) {
+		t.Fatal("popPacketsMode overwrote frames[0] before caller consumed the batch")
+	}
+	f.shrinkBuffers()
+	if len(f.raw) != len(tail) {
+		t.Fatalf("expected %d residual raw bytes after shrinkBuffers, got %d", len(tail), len(f.raw))
 	}
 }

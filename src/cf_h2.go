@@ -54,11 +54,16 @@ func touchH2LastUsedAtomic(host string, nowNano int64) {
 func getH2Client(host string) *http.Client {
 	h2ClientsMu.RLock()
 	c, ok := h2Clients[host]
-	h2ClientsMu.RUnlock()
 	if ok && c != nil {
-		touchH2LastUsedAtomic(host, time.Now().UnixNano())
+		// Update existing atomic slot while holding RLock so an evicting writer
+		// cannot race and leave an orphaned key in h2LastUsedAtomic.
+		if v, exists := h2LastUsedAtomic.Load(host); exists {
+			v.(*atomic.Int64).Store(time.Now().UnixNano())
+		}
+		h2ClientsMu.RUnlock()
 		return c
 	}
+	h2ClientsMu.RUnlock()
 
 	h2ClientsMu.Lock()
 	defer h2ClientsMu.Unlock()
@@ -682,6 +687,7 @@ func checkH2Preflight(ctx context.Context, host string, client *http.Client) boo
 		h2SuccessMu.Lock()
 		if epoch == currentNetworkEpoch() {
 			h2Success[host] = time.Now().Add(5 * time.Minute)
+			capFailMapLocked(h2Success)
 		}
 		h2SuccessMu.Unlock()
 		return true, nil
@@ -908,6 +914,7 @@ func bridgeH2Media(ctx context.Context, c net.Conn, init []byte, id int64, dc in
 				// before HTTP/2 POST.
 				rawMTProto, serr := extractH2MTProtoPayload(framer.proto, packetBody)
 				if serr != nil {
+					framer.shrinkBuffers()
 					setCloseReason("framing error")
 					logf("H2 media bridge: framing error: %v; closing session", serr)
 					bridgeCancel()
@@ -935,10 +942,12 @@ func bridgeH2Media(ctx context.Context, c net.Conn, init []byte, id int64, dc in
 				// one sequence slot, even when its request ultimately fails.
 				seq := postSeq.Add(1) - 1
 				if !dispatchH2Post(h2InFlight, bridgeCtx, client, apiURL, selectedHost, replyCh, seq, rawMTProto) {
+					framer.shrinkBuffers()
 					setCloseReason("bridge cancelled")
 					return true
 				}
 			}
+			framer.shrinkBuffers()
 		}
 
 		if err != nil {

@@ -931,18 +931,32 @@ func (f *mtprotoPacketFramer) shrinkBuffers() {
 
 func (f *mtprotoPacketFramer) popPacketsMode(wantFrames, wantPackets bool) (frames, packets [][]byte, err error) {
 	popped := false
+	// Never copy residual bytes over f.rawStorage/f.plainStorage or release
+	// f.rawPoolPtr while returned frames/packets still alias those backings.
+	// Callers (feed, bridgeH2Media) call shrinkBuffers() after consuming them.
+	finishSafe := func() {
+		if !popped || len(f.raw) != 0 || len(f.plain) != 0 || f.rawPoolPtr != nil {
+			return
+		}
+		if f.rawStorage != nil {
+			f.raw = f.rawStorage[:0]
+		} else if cap(f.raw) > 128*1024 {
+			f.raw = nil
+		}
+		if f.plainStorage != nil {
+			f.plain = f.plainStorage[:0]
+		} else if cap(f.plain) > 128*1024 {
+			f.plain = nil
+		}
+	}
 	for {
 		n, ready, err := f.nextPacketSize()
 		if err != nil {
-			if popped {
-				f.shrinkBuffers()
-			}
+			finishSafe()
 			return frames, packets, err
 		}
 		if !ready {
-			if popped {
-				f.shrinkBuffers()
-			}
+			finishSafe()
 			return frames, packets, nil
 		}
 		popped = true
@@ -1065,6 +1079,7 @@ func (f *mtprotoPacketFramer) feed(encrypted []byte, ws *wsConn) error {
 	f.stream.XORKeyStream(f.plain[prevPlain:], encrypted)
 	f.raw = append(f.raw, encrypted...)
 	frames, _, err := f.popPacketsMode(true, false)
+	defer f.shrinkBuffers()
 	if err != nil {
 		return err
 	}
@@ -1073,12 +1088,6 @@ func (f *mtprotoPacketFramer) feed(encrypted []byte, ws *wsConn) error {
 			return err
 		}
 		f.ctrOffset += uint64(len(frame))
-	}
-	if len(f.raw) == 0 && f.rawStorage != nil {
-		f.raw = f.rawStorage[:0]
-	}
-	if len(f.plain) == 0 && f.plainStorage != nil {
-		f.plain = f.plainStorage[:0]
 	}
 	return nil
 }
