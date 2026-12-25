@@ -10,6 +10,15 @@ import (
 )
 
 func TestUpdateModuleDescription(t *testing.T) {
+	origBase := getBaseDir()
+	setBaseDir(t.TempDir())
+	defer func() { closeTestLogAndRestoreDir(origBase) }()
+	invalidateStealthCache()
+	if err := writeFileAtomic(path("no_stealth"), []byte("1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(invalidateStealthCache)
+
 	tmpDir := t.TempDir()
 	propFile := filepath.Join(tmpDir, "module.prop")
 	initialContent := "id=teleweb\nname=TeleWEB\nversion=0.1.0\nversionCode=100\nauthor=TeleWEB\ndescription=Initial description\nwebuiIcon=webroot/module_icon.png\n"
@@ -49,9 +58,6 @@ func TestUpdateModuleDescription(t *testing.T) {
 	}
 
 	// Verify currentStatusDesc when disabled
-	origBase := getBaseDir()
-	setBaseDir(t.TempDir())
-	defer func() { closeTestLogAndRestoreDir(origBase) }()
 	_ = writeEnabled(false)
 	desc := currentStatusDesc()
 	if desc != "status: disabled ❌" {

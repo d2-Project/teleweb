@@ -563,6 +563,13 @@ func writeStatusPeriodic(now time.Time, s Status) {
 }
 
 func executeAPICommand(q apiRequest) (any, error) {
+	return executeAPICommandContext(context.Background(), q)
+}
+
+func executeAPICommandContext(ctx context.Context, q apiRequest) (any, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	switch q.Cmd {
 	case "ruleHealth":
 		return map[string]bool{"ipv4": rulesHealthy(), "ipv6": ip6RulesHealthy()}, nil
@@ -754,11 +761,12 @@ func executeAPICommand(q apiRequest) (any, error) {
 		if modDir != "" {
 			actionPath := filepath.Join(modDir, "action.sh")
 			if _, err := os.Stat(actionPath); err == nil {
-				cmdCtx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+				cmdCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 				defer cancel()
 				cmd := exec.CommandContext(cmdCtx, "/system/bin/sh", actionPath, "net-renew")
 				cmd.Stdin = nil
 				cmd.WaitDelay = 500 * time.Millisecond
+				setKillProcessGroup(cmd)
 				out, err := cmd.CombinedOutput()
 				if err != nil {
 					return map[string]any{"ok": false, "output": string(out), "error": err.Error()}, nil
@@ -801,11 +809,15 @@ func executeAPICommand(q apiRequest) (any, error) {
 var apiDispatch = executeAPICommand
 
 func executeAPIJSON(b []byte) ([]byte, error) {
+	return executeAPIJSONContext(context.Background(), b)
+}
+
+func executeAPIJSONContext(ctx context.Context, b []byte) ([]byte, error) {
 	var q apiRequest
 	if err := json.Unmarshal(b, &q); err != nil {
 		return json.Marshal(map[string]any{"ok": false, "error": err.Error()})
 	}
-	res, err := executeAPICommand(q)
+	res, err := executeAPICommandContext(ctx, q)
 	if err != nil {
 		return json.Marshal(map[string]any{"ok": false, "error": err.Error()})
 	}
