@@ -348,7 +348,7 @@ func discoverActiveTelegramClients() {
 			existing[u] = true
 		}
 		for i, u := range newUIDs {
-			if !existing[u] {
+			if !existing[u] && len(appCache) < maxAppCacheEntries {
 				appCache = append(appCache, newApps[i])
 				uidCache = append(uidCache, u)
 				existing[u] = true
@@ -552,15 +552,18 @@ func extractPathFromAXML(data []byte) string {
 	return ""
 }
 
+const maxAppCacheEntries = 32
+
 func readAPKIconDataURI(f *zip.File) string {
-	if f == nil || f.UncompressedSize64 >= 1<<20 {
+	const maxIconBytes = 128 << 10
+	if f == nil || f.UncompressedSize64 >= maxIconBytes {
 		return ""
 	}
 	rc, err := f.Open()
 	if err != nil {
 		return ""
 	}
-	data, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(rc, maxIconBytes))
 	_ = rc.Close()
 	if err != nil || len(data) == 0 {
 		return ""
@@ -718,17 +721,23 @@ func discoverAppsFromSystem() ([]App, []int) {
 			continue
 		}
 		name, wanted := telegramClientName(pkg, "")
+		apkPath := ""
 		if !wanted {
 			lower := strings.ToLower(pkg)
 			if strings.Contains(lower, "telegram") || strings.Contains(lower, "nekogram") ||
 				strings.Contains(lower, "nemogram") || strings.Contains(lower, "challegram") ||
 				strings.Contains(lower, "ayugram") || strings.Contains(lower, "forkgram") {
-				name = humanizePackageName(pkg)
-				wanted = true
+				apkPath = findPackageAPK(pkg)
+				if isTelegramAPK(apkPath) {
+					name = humanizePackageName(pkg)
+					wanted = true
+				}
 			}
 		}
 		if wanted {
-			apkPath := findPackageAPK(pkg)
+			if apkPath == "" {
+				apkPath = findPackageAPK(pkg)
+			}
 			normalIco, monetIco := extractAPKIcons(apkPath)
 			apps = append(apps, App{Name: name, Pkg: pkg, UID: uid, IconNormal: normalIco, IconMonet: monetIco})
 			uids = append(uids, uid)
@@ -912,8 +921,12 @@ func installedAppsWithOptions(allowBgRefresh bool) ([]App, []int) {
 			appCacheMu.Unlock()
 		}
 	} else if allowBgRefresh && !appsCacheRecentOnDisk(now) {
-		// Trigger asynchronous verification serialized by discoverMu, preserving any
-		// live-discovered clients added concurrently before saving the cache.
+		// Snapshot current cached UIDs before scanning so uninstalled apps are
+		// pruned while UIDs discovered concurrently during the scan are retained.
+		beforeUIDs := make(map[int]bool, len(uids))
+		for _, u := range uids {
+			beforeUIDs[u] = true
+		}
 		go func() {
 			discoverMu.Lock()
 			defer discoverMu.Unlock()
@@ -925,11 +938,15 @@ func installedAppsWithOptions(allowBgRefresh bool) ([]App, []int) {
 			existing := make(map[int]bool, len(freshUIDs))
 			mergedApps := append([]App(nil), freshApps...)
 			mergedUIDs := append([]int(nil), freshUIDs...)
-			for _, u := range freshUIDs {
+			if len(mergedApps) > maxAppCacheEntries {
+				mergedApps = mergedApps[:maxAppCacheEntries]
+				mergedUIDs = mergedUIDs[:maxAppCacheEntries]
+			}
+			for _, u := range mergedUIDs {
 				existing[u] = true
 			}
 			for _, a := range appCache {
-				if a.UID > 0 && !existing[a.UID] {
+				if a.UID > 0 && !existing[a.UID] && !beforeUIDs[a.UID] && len(mergedApps) < maxAppCacheEntries {
 					mergedApps = append(mergedApps, a)
 					mergedUIDs = append(mergedUIDs, a.UID)
 					existing[a.UID] = true

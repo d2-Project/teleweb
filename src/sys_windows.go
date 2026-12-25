@@ -41,6 +41,10 @@ func isAndroidRuntime() bool { return false }
 // GUI, and a console build already has a console.
 func startConsole() {}
 
+func setKillProcessGroup(cmd *exec.Cmd) {
+	setCmdNoWindow(cmd)
+}
+
 func setDaemonProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
