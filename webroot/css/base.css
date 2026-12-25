@@ -211,7 +211,6 @@ svg.icon {
   fill: currentColor;
   display: block;
 }
-svg.icon.s16 { width: 16px; height: 16px; }
 svg.icon.s18 { width: 18px; height: 18px; }
 svg.icon.s20 { width: 20px; height: 20px; }
 svg.icon.s24 { width: 24px; height: 24px; }

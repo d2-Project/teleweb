@@ -62,7 +62,7 @@ for (const rel of jsMatches) {
   }
 }
 
-// Validate inline event handlers compile cleanly and reference declared functions or $.
+// Validate inline event handlers in index.html and dynamic onclick handlers in js/*.js.
 const fnNames = new Set([...combined.matchAll(/(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g)].map(m => m[1]));
 fnNames.add("$");
 for (const m of html.matchAll(/\son(?:click|change|input|keydown)="([^"]+)"/g)) {
@@ -71,6 +71,12 @@ for (const m of html.matchAll(/\son(?:click|change|input|keydown)="([^"]+)"/g)) 
   const callMatch = /^(?:if\s*\([^)]*\)\s*)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/.exec(expr.trim());
   if (callMatch) {
     assert(fnNames.has(callMatch[1]), `inline handler calls unknown function ${callMatch[1]}() in "${expr}"`);
+  }
+}
+for (const rel of jsMatches) {
+  const code = fs.readFileSync(path.join(webroot, rel), "utf8");
+  for (const m of code.matchAll(/\bonclick\s*=\s*"([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g)) {
+    assert(fnNames.has(m[1]), `${rel}: dynamic onclick calls unknown function ${m[1]}()`);
   }
 }
 
