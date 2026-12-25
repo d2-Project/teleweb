@@ -1209,6 +1209,9 @@ var (
 	reIPv4          = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b`)
 	reIPv6Candidate = regexp.MustCompile(`(?i)[0-9a-f]*:[0-9a-f:]*:[0-9a-f]*`)
 	reSecretParam   = regexp.MustCompile(`(?i)([?&](?:token|key|secret|auth|password)=)[^&\s"'<>]+`)
+	reWorkersDev    = regexp.MustCompile(`(?i)\b(?:[a-z0-9-]+\.)+workers\.dev\b`)
+	reWinUserPath   = regexp.MustCompile(`(?i)([a-z]:\\Users\\)[^\\/\s"'<>]+`)
+	rePOSIXUserPath = regexp.MustCompile(`(/(?:home|Users)/)[^/\s"'<>]+`)
 )
 
 func redactWorkerTarget(w string) string {
@@ -1244,6 +1247,9 @@ func redactSensitive(s string) string {
 		return "[ipv6-redacted]"
 	})
 	s = reSecretParam.ReplaceAllString(s, `${1}[redacted]`)
+	s = reWorkersDev.ReplaceAllString(s, "[worker-redacted]")
+	s = reWinUserPath.ReplaceAllString(s, `${1}[user]`)
+	s = rePOSIXUserPath.ReplaceAllString(s, `${1}[user]`)
 	return s
 }
 

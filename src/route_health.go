@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1097,21 +1098,45 @@ func noteFrontUnreachable(host string, err error) {
 	parkFrontUntil(host, frontTimeoutPark, "front unreachable", err, true)
 }
 
+func isLocalNetworkDownErrno(goos string, sysErr syscall.Errno) bool {
+	switch sysErr {
+	case syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.ENETDOWN:
+		return true
+	}
+	if goos == "windows" {
+		switch uint32(sysErr) {
+		case 10050, // WSAENETDOWN
+			10051, // WSAENETUNREACH
+			10065, // WSAEHOSTUNREACH
+			11002: // WSATRY_AGAIN
+			return true
+		}
+	}
+	return false
+}
+
 func isLocalNetworkDownError(err error) bool {
 	if err == nil {
 		return false
 	}
 	var sysErr syscall.Errno
-	if errors.As(err, &sysErr) {
-		switch sysErr {
-		case syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.ENETDOWN:
-			return true
-		}
+	if errors.As(err, &sysErr) && isLocalNetworkDownErrno(runtime.GOOS, sysErr) {
+		return true
+	}
+	// Temporary DNS failures (e.g. EAI_AGAIN / WSATRY_AGAIN during Wi-Fi switch
+	// or sleep) indicate local resolver disruption, not a dead front. Intentionally
+	// skip IsNotFound so real per-domain NXDOMAIN still penalizes retired fronts.
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsTemporary {
+		return true
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "network is unreachable") ||
 		strings.Contains(msg, "no route to host") ||
-		strings.Contains(msg, "network is down")
+		strings.Contains(msg, "network is down") ||
+		strings.Contains(msg, "unreachable network") ||
+		strings.Contains(msg, "unreachable host") ||
+		strings.Contains(msg, "network dropped connection")
 }
 
 // shouldPenalizeRoute reports whether a dial failure may be written to the
