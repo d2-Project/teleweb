@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"image/color"
 	"math"
 
@@ -53,10 +52,6 @@ type guiPalette struct {
 	warning        color.NRGBA
 	warningBg      color.NRGBA
 	scrim          color.NRGBA
-}
-
-func (p guiPalette) signature() string {
-	return fmt.Sprintf("%t:%t:%v:%v:%v", p.dark, p.highContrast, p.bg, p.accent, p.controlStroke)
 }
 
 func relativeLuminance(c color.NRGBA) float64 {

@@ -77,24 +77,38 @@ func renderSettingsPage(w *app.Window, st *guiState, gtx layout.Context, th *mat
 	themeMode := st.themeMode
 	advOpen := st.advancedExpanded
 	aboutOpen := st.aboutExpanded
-	dirty := isTextConfigDirty(
-		st.edCustomDomain.Text(), st.edCustomWorker.Text(), st.edDCOverrides.Text(),
-		st.savedDomain, st.savedWorker, st.savedDCOverrides,
-	)
+	var dirty bool
+	if advOpen {
+		dirty = isTextConfigDirty(
+			st.edCustomDomain.Text(), st.edCustomWorker.Text(), st.edDCOverrides.Text(),
+			st.savedDomain, st.savedWorker, st.savedDCOverrides,
+		)
+	}
+	inFlightCFPriority := st.settingInFlight["cf_priority"]
+	inFlightCFBalance := st.settingInFlight["cf_balance"]
+	inFlightDoH := st.settingInFlight["doh"]
+	inFlightH2Media := st.settingInFlight["h2_media"]
+	inFlightZoneSNI := st.settingInFlight["zone_sni"]
+	inFlightDC203 := st.settingInFlight["dc203_direct"]
+	inFlightMediaQueue := st.settingInFlight["media_queue"]
+	inFlightMediaDirectDNS := st.settingInFlight["media_direct_dns"]
+	inFlightForceTestDC := st.settingInFlight["force_test_dc"]
+	inFlightPoolSize := st.settingInFlight["pool_size"]
+	inFlightTLSEvasion := st.settingInFlight["tls_evasion"]
 	st.mu.Unlock()
 
 	primaryRows := []layout.Widget{
 		func(gtx layout.Context) layout.Dimensions {
-			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swCFPriority, "cf_priority", iconShield, "Форсировать Cloudflare", "Приоритет WSS для всех DC Telegram", "")
+			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swCFPriority, "cf_priority", inFlightCFPriority, iconShield, "Форсировать Cloudflare", "Приоритет WSS для всех DC Telegram", "")
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swCFBalance, "cf_balance", iconGlobe, "Балансировка доменов", "Распределение подключений по пулу фронтов", "")
+			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swCFBalance, "cf_balance", inFlightCFBalance, iconGlobe, "Балансировка доменов", "Распределение подключений по пулу фронтов", "")
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swDoH, "doh", iconGlobe, "Защищённый DNS (Multi-DoH)", "Параллельные запросы через DoH-резолверы", "")
+			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swDoH, "doh", inFlightDoH, iconGlobe, "Защищённый DNS (Multi-DoH)", "Параллельные запросы через DoH-резолверы", "")
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swH2Media, "h2_media", iconPlay, "HTTP/2 для медиа", "Мультиплексирование загрузки фото и видео", "")
+			return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swH2Media, "h2_media", inFlightH2Media, iconPlay, "HTTP/2 для медиа", "Мультиплексирование загрузки фото и видео", "")
 		},
 	}
 
@@ -106,25 +120,25 @@ func renderSettingsPage(w *app.Window, st *guiState, gtx layout.Context, th *mat
 	if advOpen {
 		advancedRows = append(advancedRows,
 			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swZoneSNI, "zone_sni", iconShield, "Скрывать kws в SNI", "Корневой домен фронта в TLS SNI", "")
+				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swZoneSNI, "zone_sni", inFlightZoneSNI, iconShield, "Скрывать kws в SNI", "Корневой домен фронта в TLS SNI", "")
 			},
 			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swDC203, "dc203_direct", iconActivity, "Прямой TCP для CDN203", "Маршрут без WSS для медиа-кэша Telegram", "")
+				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swDC203, "dc203_direct", inFlightDC203, iconActivity, "Прямой TCP для CDN203", "Маршрут без WSS для медиа-кэша Telegram", "")
 			},
 			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swMediaQueue, "media_queue", iconPlay, "Очередь медиа", "От 3 до 5 активных сессий, ожидание до 5 с", "Эксперимент")
+				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swMediaQueue, "media_queue", inFlightMediaQueue, iconPlay, "Очередь медиа", "От 3 до 5 активных сессий, ожидание до 5 с", "Эксперимент")
 			},
 			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swMediaDirectDNS, "media_direct_dns", iconGlobe, "Прямой WSS для медиа через DNS", "DNS увидит имя узла Telegram", "Эксперимент")
+				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swMediaDirectDNS, "media_direct_dns", inFlightMediaDirectDNS, iconGlobe, "Прямой WSS для медиа через DNS", "DNS увидит имя узла Telegram", "Эксперимент")
 			},
 			func(gtx layout.Context) layout.Dimensions {
-				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swForceTestDC, "force_test_dc", iconInfo, "Тестовые датацентры", "Перехват Test DC для отладки (только DC1–DC3)", "Отладка")
+				return renderSettingsToggleRow(w, st, gtx, th, pal, &st.swForceTestDC, "force_test_dc", inFlightForceTestDC, iconInfo, "Тестовые датацентры", "Перехват Test DC для отладки (только DC1–DC3)", "Отладка")
 			},
 			func(gtx layout.Context) layout.Dimensions {
-				return renderPoolSegmentedRow(st, gtx, th, pal, currentPool)
+				return renderPoolSegmentedRow(st, gtx, th, pal, currentPool, inFlightPoolSize)
 			},
 			func(gtx layout.Context) layout.Dimensions {
-				return renderTLSEvasionSegmentedRow(st, gtx, th, pal, currentTLSEvasion)
+				return renderTLSEvasionSegmentedRow(st, gtx, th, pal, currentTLSEvasion, inFlightTLSEvasion)
 			},
 			func(gtx layout.Context) layout.Dimensions {
 				return renderTextInputRow(gtx, th, pal, &st.edCustomDomain, "my-front.example.com", "Cloudflare-домен", "Свой SNI / Host для фронтинга")
@@ -300,9 +314,9 @@ func renderTextInputRow(gtx layout.Context, th *material.Theme, pal guiPalette, 
 	})
 }
 
-func renderPoolSegmentedRow(st *guiState, gtx layout.Context, th *material.Theme, pal guiPalette, currentPool int) layout.Dimensions {
+func renderPoolSegmentedRow(st *guiState, gtx layout.Context, th *material.Theme, pal guiPalette, currentPool int, inFlight bool) layout.Dimensions {
 	rowGtx := gtx
-	if st.isInFlight("pool_size") {
+	if inFlight {
 		rowGtx = gtx.Disabled()
 	}
 	return renderSettingsRow(rowGtx, th, pal, iconActivity, "Пул WSS-сокетов", "Предпрогретые соединения на каждый DC", "", func(gtx layout.Context) layout.Dimensions {
@@ -326,9 +340,9 @@ func renderPoolSegmentedRow(st *guiState, gtx layout.Context, th *material.Theme
 	})
 }
 
-func renderTLSEvasionSegmentedRow(st *guiState, gtx layout.Context, th *material.Theme, pal guiPalette, mode string) layout.Dimensions {
+func renderTLSEvasionSegmentedRow(st *guiState, gtx layout.Context, th *material.Theme, pal guiPalette, mode string, inFlight bool) layout.Dimensions {
 	rowGtx := gtx
-	if st.isInFlight("tls_evasion") {
+	if inFlight {
 		rowGtx = gtx.Disabled()
 	}
 	return renderSettingsRow(rowGtx, th, pal, iconShield, "Обход DPI (TLS)", "Сегментация ClientHello и SNI при блокировках", "", func(gtx layout.Context) layout.Dimensions {

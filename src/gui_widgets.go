@@ -60,8 +60,6 @@ const (
 	iconChevronRight
 	iconChevronDown
 	iconInfo
-	iconCopy
-	iconTrash
 	iconReset
 )
 
@@ -223,16 +221,6 @@ func renderVectorIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, kind gu
 		paint.FillShape(ops, col, clip.Stroke{Path: clip.Ellipse(r).Path(ops), Width: w}.Op())
 		fillDot(ops, col, s*0.50, s*0.32, w*0.55)
 		strokeLine(ops, col, w, f32.Pt(s*0.50, s*0.46), f32.Pt(s*0.50, s*0.70))
-	case iconCopy:
-		back := image.Rect(int(s*0.34), int(s*0.16), int(s*0.84), int(s*0.66))
-		front := image.Rect(int(s*0.16), int(s*0.34), int(s*0.66), int(s*0.84))
-		paint.FillShape(ops, col, clip.Stroke{Path: clip.UniformRRect(back, 2).Path(ops), Width: w}.Op())
-		paint.FillShape(ops, col, clip.Stroke{Path: clip.UniformRRect(front, 2).Path(ops), Width: w}.Op())
-	case iconTrash:
-		strokeLine(ops, col, w, f32.Pt(s*0.18, s*0.28), f32.Pt(s*0.82, s*0.28))
-		strokeLine(ops, col, w, f32.Pt(s*0.38, s*0.16), f32.Pt(s*0.62, s*0.16))
-		body := image.Rect(int(s*0.26), int(s*0.28), int(s*0.74), int(s*0.86))
-		paint.FillShape(ops, col, clip.Stroke{Path: clip.UniformRRect(body, 2).Path(ops), Width: w}.Op())
 	}
 	return layout.Dimensions{Size: image.Pt(px, px)}
 }
@@ -704,8 +692,7 @@ func renderFluentToggle(gtx layout.Context, pal guiPalette, checked, hovered, fo
 	)
 }
 
-func renderSettingsToggleRow(w *app.Window, st *guiState, gtx layout.Context, th *material.Theme, pal guiPalette, sw *widget.Bool, settingKey string, icon guiIcon, title, subtitle, badge string) layout.Dimensions {
-	inFlight := st.isInFlight(settingKey)
+func renderSettingsToggleRow(w *app.Window, st *guiState, gtx layout.Context, th *material.Theme, pal guiPalette, sw *widget.Bool, settingKey string, inFlight bool, icon guiIcon, title, subtitle, badge string) layout.Dimensions {
 	rowGtx := gtx
 	if inFlight {
 		rowGtx = gtx.Disabled()
