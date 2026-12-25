@@ -29,12 +29,13 @@ import (
 var appIconPNG []byte
 
 var (
-	user32              = windows.NewLazySystemDLL("user32.dll")
-	shell32             = windows.NewLazySystemDLL("shell32.dll")
-	dwmapi              = windows.NewLazySystemDLL("dwmapi.dll")
-	procCreateMutex     = kernel32.NewProc("CreateMutexW")
-	procCloseHandle     = kernel32.NewProc("CloseHandle")
-	procGetModuleHandle = kernel32.NewProc("GetModuleHandleW")
+	user32                       = windows.NewLazySystemDLL("user32.dll")
+	shell32                      = windows.NewLazySystemDLL("shell32.dll")
+	dwmapi                       = windows.NewLazySystemDLL("dwmapi.dll")
+	procCreateMutex              = kernel32.NewProc("CreateMutexW")
+	procCloseHandle              = kernel32.NewProc("CloseHandle")
+	procGetModuleHandle          = kernel32.NewProc("GetModuleHandleW")
+	procSetProcessShutdownParams = kernel32.NewProc("SetProcessShutdownParameters")
 
 	procFindWindow                  = user32.NewProc("FindWindowW")
 	procShowWindowAsync             = user32.NewProc("ShowWindowAsync")
@@ -120,8 +121,38 @@ var (
 	trayOnToggleFn  func()
 	trayOnQuitFn    func()
 	trayQuitStarted atomic.Bool
+	trayInShutdown  atomic.Bool
+	trayShutdownRan atomic.Bool
 	singleMutexH    uintptr
 )
+
+const (
+	wmQueryEndSession = 0x0011
+	wmEndSession      = 0x0016
+	// Highest user-application shutdown priority so WinDivert tears down cleanly
+	// before Windows stops dependent services during reboot/logoff.
+	shutdownPriorityFirst = 0x03FF
+)
+
+// handleTraySessionMessage handles Windows session-ending notifications.
+// WM_QUERYENDSESSION returns TRUE (1) without terminating so other apps can
+// still cancel shutdown; cleanup runs only once WM_ENDSESSION confirms wParam != 0.
+func handleTraySessionMessage(msg, wParam uintptr, onShutdown func()) (handled bool, ret uintptr) {
+	switch msg {
+	case wmQueryEndSession:
+		return true, 1
+	case wmEndSession:
+		if wParam != 0 && trayShutdownRan.CompareAndSwap(false, true) {
+			trayInShutdown.Store(true)
+			if onShutdown != nil {
+				onShutdown()
+			}
+		}
+		return true, 0
+	default:
+		return false, 0
+	}
+}
 
 func setMainHwnd(hwnd uintptr) {
 	mainHwndMu.Lock()
@@ -693,6 +724,25 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 				procPostQuitMessage.Call(0)
 				return 0
 			default:
+				if handled, ret := handleTraySessionMessage(msg, wParam, func() {
+					// Remove the tray icon outside runShutdownHooks() so trayCleanup
+					// never posts WM_CLOSE back onto this blocked window thread.
+					trayShellMu.Lock()
+					trayMu.Lock()
+					nid := trayNID
+					valid := (trayHwnd == hwnd)
+					if valid {
+						trayHwnd = 0
+					}
+					trayMu.Unlock()
+					if valid {
+						procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
+					}
+					trayShellMu.Unlock()
+					runShutdownHooks()
+				}); handled {
+					return ret
+				}
 				if shouldRestoreTrayIcon(msg, taskbarCreatedMsg, hwnd) {
 					trayShellMu.Lock()
 					trayMu.Lock()
@@ -737,6 +787,9 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 			hMod,
 			0,
 		)
+		if hwnd != 0 && procSetProcessShutdownParams.Find() == nil {
+			_, _, _ = procSetProcessShutdownParams.Call(shutdownPriorityFirst, 0)
+		}
 		if hwnd != 0 && procChangeWindowMessageFilterEx.Find() == nil {
 			if taskbarCreatedMsg != 0 {
 				_, _, _ = procChangeWindowMessageFilterEx.Call(hwnd, uintptr(taskbarCreatedMsg), msgfltAllow, 0)
@@ -796,7 +849,7 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 			procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
 		}
 		trayShellMu.Unlock()
-		if hwnd != 0 {
+		if hwnd != 0 && !trayInShutdown.Load() {
 			procPostMessage.Call(hwnd, 0x0010, 0, 0)
 			select {
 			case <-done:
