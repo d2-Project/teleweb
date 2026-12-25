@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"io"
 	"os"
 	"runtime"
@@ -284,7 +285,13 @@ func guiLoop(w *app.Window) error {
 	go guiPollLoop(w, st, stop)
 
 	var ops op.Ops
-	var appliedDWMSig string
+	type dwmThemeKey struct {
+		set     bool
+		dark    bool
+		navBg   color.NRGBA
+		divider color.NRGBA
+	}
+	var appliedDWM dwmThemeKey
 	for {
 		e := w.Event()
 		switch e := e.(type) {
@@ -298,7 +305,7 @@ func guiLoop(w *app.Window) error {
 					p := st.pal
 					st.mu.Unlock()
 					applyWindowDWMTheme(p.dark, p.navBg, p.divider)
-					appliedDWMSig = p.signature()
+					appliedDWM = dwmThemeKey{set: true, dark: p.dark, navBg: p.navBg, divider: p.divider}
 				}
 			}
 		case app.ConfigEvent:
@@ -317,9 +324,10 @@ func guiLoop(w *app.Window) error {
 			p := st.pal
 			st.mu.Unlock()
 			syncThemePalette(th, p)
-			if sig := p.signature(); runtime.GOOS == "windows" && sig != appliedDWMSig {
+			curDWM := dwmThemeKey{set: true, dark: p.dark, navBg: p.navBg, divider: p.divider}
+			if runtime.GOOS == "windows" && curDWM != appliedDWM {
 				applyWindowDWMTheme(p.dark, p.navBg, p.divider)
-				appliedDWMSig = sig
+				appliedDWM = curDWM
 			}
 			gtx := app.NewContext(&ops, e)
 			handleGuiEvents(w, st, gtx)
@@ -365,10 +373,10 @@ func guiPollLoop(w *app.Window, st *guiState, stop chan struct{}) {
 		}
 		sys := readSystemAppearance()
 		st.mu.Lock()
-		oldSig := st.pal.signature()
+		oldPal := st.pal
 		st.sysApp = sys
 		st.pal = resolvePalette(st.themeMode, sys)
-		changed := st.pal.signature() != oldSig
+		changed := st.pal != oldPal
 		st.mu.Unlock()
 		if changed {
 			w.Invalidate()
