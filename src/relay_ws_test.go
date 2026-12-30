@@ -397,8 +397,8 @@ func TestSetConnSockOpts_KeepAlive(t *testing.T) {
 	if !mock.noDelay {
 		t.Error("expected SetNoDelay(true)")
 	}
-	if mock.readBuf != 256*1024 || mock.writeBuf != 256*1024 {
-		t.Errorf("expected 256KB read/write buffers, got read=%d write=%d", mock.readBuf, mock.writeBuf)
+	if mock.readBuf != 0 || mock.writeBuf != 0 {
+		t.Errorf("expected OS TCP buffer auto-tuning (no forced SetReadBuffer/SetWriteBuffer), got read=%d write=%d", mock.readBuf, mock.writeBuf)
 	}
 	if !mock.keepAlive {
 		t.Error("expected SetKeepAlive(true)")

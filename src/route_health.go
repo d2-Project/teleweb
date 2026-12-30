@@ -961,6 +961,13 @@ func cfEdgePrefixBlockedRecently(ipStr string) bool {
 	return false
 }
 
+// cfEdgeIPMarkFailOnly cools down a single /32 edge IP without incrementing
+// /16 prefix strikes. Used for TLS resets that often reflect per-domain SNI
+// filtering rather than a degraded Cloudflare subnet.
+func cfEdgeIPMarkFailOnly(ipStr string) {
+	cfEdgeIPFails.markFail(ipStr)
+}
+
 func cfEdgeIPMarkFail(ipStr string) {
 	cfEdgeIPFails.markFail(ipStr)
 	if p := ipPrefix16Key(ipStr); p != "" {
