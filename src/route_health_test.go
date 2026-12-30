@@ -2151,6 +2151,26 @@ func TestDomainHealth_SustainedProofVsHandshake101(t *testing.T) {
 	}
 }
 
+func TestCFEdgeIPMarkFailOnly_SkipsPrefixPenalty(t *testing.T) {
+	clearCFEdgeHealth()
+	defer clearCFEdgeHealth()
+
+	cfEdgeIPMarkFailOnly("104.21.1.1")
+	cfEdgeIPMarkFailOnly("104.21.2.2")
+	if !cfEdgeIPBlockedRecently("104.21.1.1") || !cfEdgeIPBlockedRecently("104.21.2.2") {
+		t.Fatal("expected /32 edge IPs to enter cooldown after cfEdgeIPMarkFailOnly")
+	}
+	if cfEdgePrefixBlockedRecently("104.21.9.9") {
+		t.Fatal("cfEdgeIPMarkFailOnly must not penalize the /16 prefix")
+	}
+	cfPrefixHitsMu.Lock()
+	strikes := cfPrefixFailStrikes["104.21"]
+	cfPrefixHitsMu.Unlock()
+	if strikes != 0 {
+		t.Fatalf("expected 0 /16 prefix strikes after cfEdgeIPMarkFailOnly, got %d", strikes)
+	}
+}
+
 func TestOrderCFEdgeIPs_PrefixDeprioritizationAndDot99AndPool70s(t *testing.T) {
 	clearCFEdgeHealth()
 	defer clearCFEdgeHealth()

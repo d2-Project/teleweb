@@ -110,29 +110,58 @@ type notifyIconDataW struct {
 }
 
 var (
-	mainHwnd        uintptr
-	mainHwndMu      sync.Mutex
-	trayShellMu     sync.Mutex // serializes Shell_NotifyIconW RPCs; lock order: trayShellMu -> trayMu
-	trayMu          sync.Mutex
-	trayNID         notifyIconDataW
-	trayHwnd        uintptr
-	trayActive      bool
-	trayTipText     = "TeleWEB: прозрачный WSS транспорт"
-	trayOnToggleFn  func()
-	trayOnQuitFn    func()
-	trayQuitStarted atomic.Bool
-	trayInShutdown  atomic.Bool
-	trayShutdownRan atomic.Bool
-	singleMutexH    uintptr
+	mainHwnd         uintptr
+	mainHwndMu       sync.Mutex
+	trayShellMu      sync.Mutex // serializes Shell_NotifyIconW RPCs; lock order: trayShellMu -> trayMu
+	trayMu           sync.Mutex
+	trayNID          notifyIconDataW
+	trayHwnd         uintptr
+	trayActive       bool
+	trayTipText      = "TeleWEB: прозрачный WSS транспорт"
+	trayOnToggleFn   func()
+	trayOnQuitFn     func()
+	trayQuitStarted  atomic.Bool
+	trayInShutdown   atomic.Bool
+	trayShutdownRan  atomic.Bool
+	trayLastResumeNs atomic.Int64
+	singleMutexH     uintptr
 )
 
 const (
-	wmQueryEndSession = 0x0011
-	wmEndSession      = 0x0016
+	wmQueryEndSession     = 0x0011
+	wmEndSession          = 0x0016
+	wmPowerBroadcast      = 0x0218
+	pbtAPMResumeSuspend   = 0x0007
+	pbtAPMResumeAutomatic = 0x0012
+	trayResumeDebounce    = 3 * time.Second
 	// Highest user-application shutdown priority so WinDivert tears down cleanly
 	// before Windows stops dependent services during reboot/logoff.
 	shutdownPriorityFirst = 0x03FF
 )
+
+// handleTrayPowerMessage handles Windows suspend-resume notifications with a
+// short debounce so paired PBT_APMRESUMEAUTOMATIC / PBT_APMRESUMESUSPEND
+// events trigger a single asynchronous wake reset.
+func handleTrayPowerMessage(msg, wParam uintptr, nowNs int64, onResume func()) (handled bool, ret uintptr) {
+	if msg != wmPowerBroadcast {
+		return false, 0
+	}
+	if wParam != pbtAPMResumeAutomatic && wParam != pbtAPMResumeSuspend {
+		return false, 0
+	}
+	for {
+		last := trayLastResumeNs.Load()
+		if last != 0 && nowNs >= last && nowNs-last < int64(trayResumeDebounce) {
+			return true, 1
+		}
+		if trayLastResumeNs.CompareAndSwap(last, nowNs) {
+			if onResume != nil {
+				onResume()
+			}
+			return true, 1
+		}
+	}
+}
 
 // handleTraySessionMessage handles Windows session-ending notifications.
 // WM_QUERYENDSESSION returns TRUE (1) without terminating so other apps can
@@ -740,6 +769,11 @@ func setupSystemTray(title string, onToggle func(), onQuit func()) func() {
 					}
 					trayShellMu.Unlock()
 					runShutdownHooks()
+				}); handled {
+					return ret
+				}
+				if handled, ret := handleTrayPowerMessage(msg, wParam, time.Now().UnixNano(), func() {
+					go resetTransientStateOnWake("Windows power resume")
 				}); handled {
 					return ret
 				}
