@@ -627,3 +627,30 @@ func TestHandleTraySessionMessage(t *testing.T) {
 		t.Fatal("WM_CLOSE must not be handled by handleTraySessionMessage")
 	}
 }
+
+func TestHandleTrayPowerMessage(t *testing.T) {
+	prev := trayLastResumeNs.Swap(0)
+	t.Cleanup(func() { trayLastResumeNs.Store(prev) })
+
+	calls := 0
+	onResume := func() { calls++ }
+	base := int64(10 * time.Second)
+
+	if handled, _ := handleTrayPowerMessage(0x0010, pbtAPMResumeAutomatic, base, onResume); handled || calls != 0 {
+		t.Fatalf("WM_CLOSE must not be handled: handled=%v calls=%d", handled, calls)
+	}
+	if handled, _ := handleTrayPowerMessage(wmPowerBroadcast, 0x000A, base, onResume); handled || calls != 0 {
+		t.Fatalf("unrelated PBT event must not be handled: handled=%v calls=%d", handled, calls)
+	}
+	if handled, ret := handleTrayPowerMessage(wmPowerBroadcast, pbtAPMResumeAutomatic, base, onResume); !handled || ret != 1 || calls != 1 {
+		t.Fatalf("PBT_APMRESUMEAUTOMATIC = (%v, %d, calls=%d), want (true, 1, 1)", handled, ret, calls)
+	}
+	// Paired PBT_APMRESUMESUSPEND inside 3s debounce window must return TRUE without firing twice.
+	if handled, ret := handleTrayPowerMessage(wmPowerBroadcast, pbtAPMResumeSuspend, base+int64(time.Second), onResume); !handled || ret != 1 || calls != 1 {
+		t.Fatalf("debounced PBT_APMRESUMESUSPEND = (%v, %d, calls=%d), want (true, 1, 1)", handled, ret, calls)
+	}
+	// After debounce expires, resume fires again.
+	if handled, ret := handleTrayPowerMessage(wmPowerBroadcast, pbtAPMResumeSuspend, base+int64(trayResumeDebounce)+1, onResume); !handled || ret != 1 || calls != 2 {
+		t.Fatalf("post-debounce PBT_APMRESUMESUSPEND = (%v, %d, calls=%d), want (true, 1, 2)", handled, ret, calls)
+	}
+}
