@@ -827,6 +827,11 @@ var (
 		netip.MustParseAddr("188.114.97.1"),
 		netip.MustParseAddr("8.6.112.6"),
 		netip.MustParseAddr("8.47.69.6"),
+		netip.MustParseAddr("141.101.90.96"),
+		netip.MustParseAddr("104.26.10.228"),
+		netip.MustParseAddr("104.24.10.20"),
+		netip.MustParseAddr("104.18.26.120"),
+		netip.MustParseAddr("104.17.112.188"),
 	}
 	lastDNSBogonWarnNs      atomic.Int64
 	lastCFDNSFallbackWarnNs atomic.Int64
@@ -1144,13 +1149,19 @@ func dialEdgeWSAttempts(ctx context.Context, cfg edgeDialConfig) (*wsConn, strin
 			continue
 		}
 		var tlsErr *tlsHandshakeError
-		isTLSFail := errors.As(e, &tlsErr) && (tlsErr.Kind == tlsFailReset || tlsErr.Kind == tlsFailTimeout)
+		isTLSErr := errors.As(e, &tlsErr)
+		isTLSReset := isTLSErr && tlsErr.Kind == tlsFailReset
+		isTLSFail := isTLSReset || (isTLSErr && tlsErr.Kind == tlsFailTimeout)
 		escalated := handleTLSHandshakeFailure(ctx, cfg.hostKey, e)
 		if escalated {
 			escalatedDuringPass = true
 		}
 		if cfg.trackEdgeIP && shouldPenalizeRoute(ctx, e) && !escalated && (isTLSFail || isTimeout(e) || isTimeoutText(e.Error())) {
-			cfEdgeIPMarkFail(ipStr)
+			if isTLSReset {
+				cfEdgeIPMarkFailOnly(ipStr)
+			} else {
+				cfEdgeIPMarkFail(ipStr)
+			}
 		}
 		if escalated && i == limit-1 && escalations < maxTLSEvasionEscalations && remainingDialBudget(ctx) >= 700*time.Millisecond {
 			escalations++
