@@ -780,7 +780,10 @@ func TestDialEdgeWSAttempts_CyclesBackToFirstIPAfterEscalation(t *testing.T) {
 		}
 	}
 
-	// Verify terminal TLS reset records IP into cfEdgeIPFails when trackEdgeIP is true.
+	// Verify terminal TLS reset records /32 IP into cfEdgeIPFails without
+	// accumulating /16 prefix strikes when trackEdgeIP is true.
+	clearCFEdgeHealth()
+	defer clearCFEdgeHealth()
 	if err := writeTLSEvasionMode(tlsEvasionModeAggressive); err != nil {
 		t.Fatalf("writeTLSEvasionMode aggressive: %v", err)
 	}
@@ -801,5 +804,14 @@ func TestDialEdgeWSAttempts_CyclesBackToFirstIPAfterEscalation(t *testing.T) {
 	}
 	if !cfEdgeIPBlockedRecently("127.0.0.1") {
 		t.Fatal("expected terminal TLS reset to mark edge IP failed in cfEdgeIPFails")
+	}
+	if cfEdgePrefixBlockedRecently("127.0.0.2") {
+		t.Fatal("terminal TLS reset must not penalize the /16 prefix")
+	}
+	cfPrefixHitsMu.Lock()
+	strikes := cfPrefixFailStrikes["127.0"]
+	cfPrefixHitsMu.Unlock()
+	if strikes != 0 {
+		t.Fatalf("expected 0 /16 prefix strikes after terminal TLS reset, got %d", strikes)
 	}
 }

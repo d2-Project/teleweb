@@ -198,7 +198,11 @@ func dialH2Edge(ctx context.Context, network, addr, serverHost string, tlsCfg *t
 			if tlsCfg != nil {
 				if kind := classifyTLSHandshakeErr(hsErr); kind != tlsFailNone && shouldPenalizeRoute(ctx, hsErr) {
 					escalateTLSEvasion(hostKey, kind)
-					cfEdgeIPMarkFail(ipStr)
+					if kind == tlsFailReset {
+						cfEdgeIPMarkFailOnly(ipStr)
+					} else {
+						cfEdgeIPMarkFail(ipStr)
+					}
 				}
 			}
 			continue

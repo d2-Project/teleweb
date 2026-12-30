@@ -26,8 +26,6 @@ func setConnSockOpts(conn net.Conn) {
 	}
 	type tcpConnSetter interface {
 		SetNoDelay(bool) error
-		SetReadBuffer(int) error
-		SetWriteBuffer(int) error
 	}
 	type tcpKeepAliveSetter interface {
 		SetKeepAlive(bool) error
@@ -38,9 +36,9 @@ func setConnSockOpts(conn net.Conn) {
 	}
 	for curr := conn; curr != nil; {
 		if tc, ok := curr.(tcpConnSetter); ok {
+			// Leave SO_RCVBUF/SO_SNDBUF unset so Windows Receive Window
+			// Auto-Tuning and Linux tcp_rmem/tcp_wmem scaling remain active.
 			_ = tc.SetNoDelay(true)
-			_ = tc.SetReadBuffer(256 * 1024)
-			_ = tc.SetWriteBuffer(256 * 1024)
 		}
 		if tk, ok := curr.(tcpKeepAliveSetter); ok {
 			_ = tk.SetKeepAlive(true)
